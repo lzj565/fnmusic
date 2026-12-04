@@ -1,0 +1,99 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/library_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingBottom="@dimen/space_sm">
+
+        <ImageButton
+            android:id="@+id/back"
+            style="@style/CabinIconButton"
+            android:layout_width="@dimen/touch"
+            android:layout_height="@dimen/touch"
+            android:layout_marginRight="@dimen/space_xs"
+            android:visibility="gone"
+            android:contentDescription="@string/action_back" />
+
+        <TextView
+            android:id="@+id/heading"
+            style="@style/CabinText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:text="@string/nav_all"
+            android:textSize="@dimen/size_title"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/heading_count"
+            style="@style/CabinSecondary"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginLeft="10dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textSize="@dimen/size_secondary" />
+
+        <TextView
+            android:id="@+id/network_speed"
+            style="@style/CabinSecondary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="@dimen/space_sm"
+            android:singleLine="true"
+            android:text="@string/network_speed_pending"
+            android:textSize="@dimen/size_secondary" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/library_status"
+        style="@style/CabinSecondary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingBottom="@dimen/space_sm"
+        android:visibility="gone" />
+
+    <ListView
+        android:id="@+id/songs"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:divider="@null"
+        android:dividerHeight="0dp"
+        android:cacheColorHint="@android:color/transparent"
+        android:listSelector="@android:color/transparent"
+        android:scrollbars="vertical"
+        android:smoothScrollbar="true" />
+
+    <GridView
+        android:id="@+id/library_grid"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:horizontalSpacing="@dimen/space_md"
+        android:verticalSpacing="@dimen/space_md"
+        android:stretchMode="columnWidth"
+        android:cacheColorHint="@android:color/transparent"
+        android:listSelector="@android:color/transparent"
+        android:visibility="gone"
+        android:scrollbars="vertical"
+        android:smoothScrollbar="true" />
+
+    <Button
+        android:id="@+id/load_more"
+        style="@style/CabinButton"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/touch"
+        android:background="@android:color/transparent"
+        android:textColor="@color/color_text_secondary"
+        android:text="@string/action_more"
+        android:visibility="gone" />
+</LinearLayout>

@@ -1,0 +1,74 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_player_panel"
+    android:orientation="vertical"
+    android:paddingLeft="@dimen/space_lg"
+    android:paddingTop="@dimen/space_sm"
+    android:paddingRight="@dimen/space_lg"
+    android:paddingBottom="@dimen/space_xs">
+
+    <LinearLayout
+        android:id="@+id/widget_song"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widget_title"
+            style="@style/CabinText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:text="@string/music_widget_name"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_lyric"
+            style="@style/CabinSecondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:text="@string/music_widget_idle" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/touch"
+        android:layout_marginTop="@dimen/space_xs"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/widget_previous"
+            style="@style/CabinIconButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="@string/action_previous"
+            android:src="@android:drawable/ic_media_previous"
+            android:tint="@color/color_icon_default" />
+
+        <ImageButton
+            android:id="@+id/widget_play"
+            style="@style/CabinPrimaryIcon"
+            android:layout_width="56dp"
+            android:layout_height="@dimen/touch"
+            android:contentDescription="@string/action_play"
+            android:src="@android:drawable/ic_media_play"
+            android:tint="#10291A" />
+
+        <ImageButton
+            android:id="@+id/widget_next"
+            style="@style/CabinIconButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="@string/action_next"
+            android:src="@android:drawable/ic_media_next"
+            android:tint="@color/color_icon_default" />
+    </LinearLayout>
+</LinearLayout>

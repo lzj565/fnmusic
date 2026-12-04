@@ -1,0 +1,101 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="vertical">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/touch">
+
+        <ImageButton
+            android:id="@+id/immersive_back"
+            style="@style/CabinIconButton"
+            android:layout_width="@dimen/touch"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/action_back" />
+
+        <TextView
+            android:id="@+id/immersive_title"
+            style="@style/CabinSecondary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:text="@string/immersive_now_playing"
+            android:textSize="@dimen/size_nav" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/immersive_player"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="55" />
+
+        <FrameLayout
+            android:id="@+id/immersive_art"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="45"
+            android:layout_marginLeft="@dimen/space_sm">
+
+            <LinearLayout
+                android:id="@+id/immersive_queue_panel"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="@dimen/space_md"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/touch"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/immersive_queue_title"
+                        style="@style/CabinText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/action_queue" />
+
+                    <ImageButton
+                        android:id="@+id/immersive_queue_close"
+                        style="@style/CabinIconButton"
+                        android:layout_width="@dimen/touch"
+                        android:layout_height="match_parent"
+                        android:contentDescription="@string/immersive_close_queue" />
+                </LinearLayout>
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+
+                    <ListView
+                        android:id="@+id/immersive_queue"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:cacheColorHint="@android:color/transparent"
+                        android:divider="@null"
+                        android:listSelector="@android:color/transparent" />
+
+                    <TextView
+                        android:id="@+id/immersive_queue_empty"
+                        style="@style/CabinSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:text="@string/queue_empty" />
+                </FrameLayout>
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+</LinearLayout>

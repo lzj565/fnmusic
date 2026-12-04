@@ -1,0 +1,41 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/cabin_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_app"
+    android:orientation="vertical"
+    android:paddingLeft="14dp"
+    android:paddingRight="14dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="14dp">
+
+    <include layout="@layout/cabin_nav" />
+
+    <LinearLayout
+        android:id="@+id/workspace_split"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="12dp"
+        android:orientation="vertical">
+
+        <FrameLayout
+            android:id="@+id/library_slot"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="52"
+            android:paddingBottom="12dp">
+
+            <include layout="@layout/cabin_library" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/player_slot"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="48">
+
+            <include layout="@layout/cabin_player" />
+        </FrameLayout>
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,35 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:gravity="center_horizontal"
+    android:padding="10dp">
+
+    <com.fnmusic.car.CabinCoverView
+        android:id="@+id/cover_image"
+        android:layout_width="92dp"
+        android:layout_height="92dp"
+        android:scaleType="centerCrop" />
+
+    <TextView
+        android:id="@+id/grid_title"
+        style="@style/CabinText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:gravity="center_horizontal"
+        android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/grid_subtitle"
+        style="@style/CabinSecondary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:gravity="center_horizontal"
+        android:textSize="12sp" />
+</LinearLayout>

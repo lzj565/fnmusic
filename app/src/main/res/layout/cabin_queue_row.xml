@@ -1,0 +1,9 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/CabinText"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/touch"
+    android:gravity="center_vertical"
+    android:paddingLeft="@dimen/space_md"
+    android:paddingRight="@dimen/space_md"
+    android:singleLine="true"
+    android:ellipsize="end" />

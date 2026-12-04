@@ -1,0 +1,54 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:id="@+id/search_dialog_title"
+        style="@style/CabinText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/search_dialog_title"
+        android:textSize="@dimen/size_title"
+        android:textStyle="bold" />
+
+    <EditText
+        android:id="@+id/search_query"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/touch"
+        android:layout_marginTop="@dimen/space_xl"
+        android:gravity="center_vertical"
+        android:hint="@string/search_dialog_hint"
+        android:imeOptions="actionSearch"
+        android:inputType="text"
+        android:paddingLeft="@dimen/space_md"
+        android:paddingRight="@dimen/space_md"
+        android:drawablePadding="@dimen/space_sm"
+        android:singleLine="true"
+        android:textSize="@dimen/size_song" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_xl"
+        android:gravity="right"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/search_cancel"
+            style="@style/CabinButton"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/touch"
+            android:layout_marginRight="@dimen/space_sm"
+            android:text="@string/search_dialog_cancel" />
+
+        <Button
+            android:id="@+id/search_submit"
+            style="@style/CabinButton"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/touch"
+            android:minWidth="88dp"
+            android:text="@string/nav_search" />
+    </LinearLayout>
+</LinearLayout>

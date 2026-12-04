@@ -1,0 +1,59 @@
+<resources>
+    <string name="cache_space_remaining">存储剩余  %1$s</string>
+    <string name="network_speed_pending">↓ —</string>
+    <string name="network_speed_kib">↓ %1$.1f KiB/s</string>
+    <string name="network_speed_mib">↓ %1$.1f MiB/s</string>
+    <string name="tls_error_hint">%1$s。点此查看并复制诊断。</string>
+    <string name="playback_mode_current">当前模式 %1$s，点按切换</string>
+    <string name="key_diagnostics_report">%1$s · Android %2$s\n%3$s\n%4$s</string>
+    <string name="artist_size">%1$s · %2$s</string>
+    <string name="size_bytes">%1$d B</string>
+    <string name="size_kib">%1$.1f KiB</string>
+    <string name="size_mib">%1$.1f MiB</string>
+    <string name="size_gib">%1$.1f GiB</string>
+    <string name="update_versions">本机版本 %1$s\n服务器版本 %2$s</string>
+    <string name="update_current">%1$s\n当前版本无需更新。</string>
+    <string name="update_available">%1$s\n发现新版本，下载后可手动安装。</string>
+    <style name="AppTheme" parent="android:style/Theme.Holo.NoActionBar">
+        <item name="android:windowBackground">@color/color_background</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="CabinText">
+        <item name="android:textStyle">normal</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">@color/color_text_primary</item>
+        <item name="android:textSize">@dimen/size_song</item>
+    </style>
+    <style name="CabinSecondary" parent="CabinText">
+        <item name="android:textColor">@color/color_text_secondary</item>
+        <item name="android:textSize">@dimen/size_secondary</item>
+    </style>
+    <style name="CabinButton" parent="CabinText">
+        <item name="android:background">@drawable/selector_button</item>
+        <item name="android:minHeight">@dimen/touch</item>
+        <item name="android:minWidth">@dimen/touch</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">@dimen/size_button</item>
+        <item name="android:paddingLeft">@dimen/space_md</item>
+        <item name="android:paddingRight">@dimen/space_md</item>
+    </style>
+    <style name="CabinIconButton">
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:focusable">true</item>
+        <item name="android:padding">0dp</item>
+    </style>
+    <style name="CabinNav" parent="CabinButton">
+        <item name="android:background">@drawable/selector_nav_item</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">@dimen/size_nav</item>
+        <item name="android:drawablePadding">@dimen/space_xs</item>
+        <item name="android:paddingLeft">@dimen/space_lg</item>
+        <item name="android:paddingRight">@dimen/space_lg</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+    <style name="CabinPrimaryIcon" parent="CabinIconButton">
+        <item name="android:background">@drawable/selector_button_primary</item>
+    </style>
+</resources>

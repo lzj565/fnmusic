@@ -1,0 +1,8 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetTop="@dimen/nav_vertical_inset"
+    android:insetBottom="@dimen/nav_vertical_inset">
+    <shape>
+        <solid android:color="@color/color_primary" />
+        <corners android:radius="@dimen/capsule_radius" />
+    </shape>
+</inset>

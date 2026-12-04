@@ -1,0 +1,96 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/nav_bar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="@dimen/nav_bar_height"
+    android:orientation="horizontal"
+    android:gravity="center_vertical">
+
+    <Button
+        android:id="@+id/search"
+        style="@style/CabinNav"
+        android:layout_width="wrap_content"
+        android:minWidth="120dp"
+        android:layout_height="@dimen/nav_height"
+        android:layout_marginRight="10dp"
+        android:gravity="center_vertical|left"
+        android:text="@string/nav_search" />
+
+    <HorizontalScrollView
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:scrollbars="none"
+        android:overScrollMode="never">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <Button
+                android:id="@+id/tab_all"
+                style="@style/CabinNav"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/nav_height"
+                android:layout_marginRight="10dp"
+                android:text="@string/nav_all" />
+
+            <Button
+                android:id="@+id/tab_artist"
+                style="@style/CabinNav"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/nav_height"
+                android:layout_marginRight="10dp"
+                android:text="@string/nav_artist" />
+
+            <Button
+                android:id="@+id/tab_album"
+                style="@style/CabinNav"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/nav_height"
+                android:layout_marginRight="10dp"
+                android:text="@string/nav_album" />
+
+            <Button
+                android:id="@+id/tab_playlist"
+                style="@style/CabinNav"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/nav_height"
+                android:layout_marginRight="10dp"
+                android:text="@string/nav_playlist" />
+
+            <Button
+                android:id="@+id/tab_favorites"
+                style="@style/CabinNav"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/nav_height"
+                android:layout_marginRight="10dp"
+                android:text="@string/nav_favorites" />
+
+            <Button
+                android:id="@+id/tab_recent"
+                style="@style/CabinNav"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/nav_height"
+                android:text="@string/nav_recent" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <ImageButton
+        android:id="@+id/theme_toggle"
+        style="@style/CabinIconButton"
+        android:layout_width="@dimen/touch"
+        android:layout_height="@dimen/touch"
+        android:layout_marginLeft="@dimen/space_xs"
+        android:contentDescription="@string/nav_theme" />
+
+    <ImageButton
+        android:id="@+id/settings"
+        style="@style/CabinIconButton"
+        android:layout_width="@dimen/touch"
+        android:layout_height="@dimen/touch"
+        android:layout_marginLeft="@dimen/space_xs"
+        android:contentDescription="@string/nav_settings" />
+</LinearLayout>

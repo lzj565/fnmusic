@@ -1,0 +1,18 @@
+<resources>
+    <color name="color_background">#101216</color>
+    <color name="color_surface">#191D24</color>
+    <color name="color_card">#1D2128</color>
+    <color name="color_control_bar">#242932</color>
+    <color name="color_border">#242830</color>
+    <color name="color_primary">#35D46F</color>
+    <color name="color_primary_container">#1B3225</color>
+    <color name="color_icon_default">#B3BCC8</color>
+    <color name="color_text_primary">#F4F5F7</color>
+    <color name="color_text_secondary">#929BA8</color>
+    <color name="color_text_muted">#626B79</color>
+    <color name="color_progress_track">#393F49</color>
+    <color name="color_pressed">#282E38</color>
+    <color name="color_disabled">#171A20</color>
+    <color name="color_disabled_primary">#1D4B30</color>
+    <color name="color_primary_pressed">#29B85C</color>
+</resources>

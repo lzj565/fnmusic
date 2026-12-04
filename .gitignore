@@ -1,0 +1,22 @@
+# Android and Gradle build output
+.gradle/
+**/build/
+local.properties
+.cxx/
+.externalNativeBuild/
+*.apk
+*.aab
+
+# IDE and desktop files
+.idea/
+*.iml
+.DS_Store
+
+# Local configuration and signing keys
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+key.properties
+keystore.properties
