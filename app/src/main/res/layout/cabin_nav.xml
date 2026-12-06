@@ -10,10 +10,8 @@
         android:id="@+id/search"
         style="@style/CabinNav"
         android:layout_width="wrap_content"
-        android:minWidth="120dp"
         android:layout_height="@dimen/nav_height"
-        android:layout_marginRight="10dp"
-        android:gravity="center_vertical|left"
+        android:layout_marginEnd="@dimen/space_sm"
         android:text="@string/nav_search" />
 
     <HorizontalScrollView
@@ -24,9 +22,12 @@
         android:overScrollMode="never">
 
         <LinearLayout
+            android:id="@+id/library_nav_tabs"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:paddingStart="@dimen/space_xs"
+            android:paddingEnd="@dimen/space_xs"
             android:gravity="center_vertical">
 
             <Button
@@ -34,7 +35,6 @@
                 style="@style/CabinNav"
                 android:layout_width="wrap_content"
                 android:layout_height="@dimen/nav_height"
-                android:layout_marginRight="10dp"
                 android:text="@string/nav_all" />
 
             <Button
@@ -42,7 +42,6 @@
                 style="@style/CabinNav"
                 android:layout_width="wrap_content"
                 android:layout_height="@dimen/nav_height"
-                android:layout_marginRight="10dp"
                 android:text="@string/nav_artist" />
 
             <Button
@@ -50,7 +49,6 @@
                 style="@style/CabinNav"
                 android:layout_width="wrap_content"
                 android:layout_height="@dimen/nav_height"
-                android:layout_marginRight="10dp"
                 android:text="@string/nav_album" />
 
             <Button
@@ -58,7 +56,6 @@
                 style="@style/CabinNav"
                 android:layout_width="wrap_content"
                 android:layout_height="@dimen/nav_height"
-                android:layout_marginRight="10dp"
                 android:text="@string/nav_playlist" />
 
             <Button
@@ -66,7 +63,6 @@
                 style="@style/CabinNav"
                 android:layout_width="wrap_content"
                 android:layout_height="@dimen/nav_height"
-                android:layout_marginRight="10dp"
                 android:text="@string/nav_favorites" />
 
             <Button
@@ -77,6 +73,14 @@
                 android:text="@string/nav_recent" />
         </LinearLayout>
     </HorizontalScrollView>
+
+    <Button
+        android:id="@+id/roam"
+        style="@style/CabinNav"
+        android:layout_width="wrap_content"
+        android:layout_height="@dimen/nav_height"
+        android:layout_marginEnd="@dimen/space_xs"
+        android:text="@string/nav_roam" />
 
     <ImageButton
         android:id="@+id/theme_toggle"

@@ -275,11 +275,32 @@ public class HttpClientsAndRelayTest {
     }
 
     @Test
-    public void versionParsingAndComparisonWork() throws Exception {
-        assertEquals("0.4.1", AppUpdate.parseVersion("\uFEFF 0.4.1 \n".getBytes(StandardCharsets.UTF_8)));
-        assertTrue(AppUpdate.compare("0.4.10", "0.4.9") > 0);
-        assertEquals(0, AppUpdate.compare("0.4.0", "0.4.0"));
-        assertNotNull(AppUpdate.downloadUrl("0.4.1"));
+    public void updateManifestProvidesVersionAndDownloadUrl() throws Exception {
+        AppUpdate.Release release = AppUpdate.parseRelease(
+                "{\"version\":\"0.4.10\",\"apk\":\"fnmusic_0.4.10.apk\"}".getBytes(StandardCharsets.UTF_8));
+        assertEquals("0.4.10", release.version);
+        assertEquals("https://fnmusic.lzja.cc/downloads/fnmusic_0.4.10.apk", release.downloadUrl());
+        assertTrue(new AppUpdate.Versions("0.4.9", release).newer);
+        assertFalse(new AppUpdate.Versions("0.4.10", release).newer);
+        assertFalse(new AppUpdate.Versions("0.4.11", release).newer);
+    }
+
+    @Test
+    public void updateManifestRejectsInvalidFieldsAndPaths() {
+        String[] invalid = {
+                "<html>", "{}", "{\"version\":\"0.4\",\"apk\":\"fnmusic.apk\"}",
+                "{\"version\":\"0.4.4\",\"apk\":\"../fnmusic.apk\"}",
+                "{\"version\":\"0.4.4\",\"apk\":\"https://example.com/fnmusic.apk\"}",
+                "{\"version\":\"0.4.4\",\"apk\":\"%2fother.apk\"}"
+        };
+        for (String json : invalid) {
+            try {
+                AppUpdate.parseRelease(json.getBytes(StandardCharsets.UTF_8));
+                fail("Accepted invalid update manifest: " + json);
+            } catch (AppUpdate.UpdateError expected) {
+                assertEquals("更新清单格式不正确。", expected.getMessage());
+            }
+        }
     }
 
     private static SSLSocketFactory serverSocketFactory(String certPem, String keyPem) throws Exception {

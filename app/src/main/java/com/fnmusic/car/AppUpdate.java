@@ -16,13 +16,15 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
+import org.json.JSONException;
+import org.json.JSONObject;
 import okhttp3.Call;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
 final class AppUpdate {
-    private static final String BASE = "https://alist.lzja.cc:3000/d/apk/cjmusic/";
+    private static final String BASE = "https://fnmusic.lzja.cc/downloads/";
     private static final long MAX_APK_BYTES = 128L * 1024 * 1024;
 
     interface ProgressListener {
@@ -46,9 +48,9 @@ final class AppUpdate {
         boolean isCancelled() { return cancelled; }
     }
 
-    static String latest() throws Exception {
+    static Release latest() throws Exception {
         Request request = new Request.Builder()
-                .url(BASE + "version.txt")
+                .url(BASE + "latest.json")
                 .header("Cache-Control", "no-cache")
                 .build();
         try (Response response = HttpClients.get().apiClient().newCall(request).execute()) {
@@ -56,35 +58,35 @@ final class AppUpdate {
             if (status == 401 || status == 403)
                 throw new UpdateError("更新文件需要授权（HTTP " + status + "）。");
             if (status >= 300 && status < 400)
-                throw new UpdateError("更新地址返回跳转，请检查该地址是否直接提供版本文件。");
+                throw new UpdateError("更新地址返回跳转，请检查该地址是否直接提供更新清单。");
             if (status != 200) throw new UpdateError("更新服务器返回 HTTP " + status + "。");
             String contentType = response.header("Content-Type");
             if (contentType != null && contentType.startsWith("text/html"))
                 throw new UpdateError("更新地址返回网页，请检查文件直链。");
             ResponseBody body = response.body();
-            if (body == null) throw new UpdateError("版本文件为空。");
+            if (body == null) throw new UpdateError("更新清单为空。");
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (InputStream input = body.byteStream()) {
                 byte[] buffer = new byte[64];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
-                    if (bytes.size() + count > 128) throw new UpdateError("版本文件应只包含一行版本号。");
+                    if (bytes.size() + count > 4096) throw new UpdateError("更新清单体积异常。");
                     bytes.write(buffer, 0, count);
                 }
             }
-            return parseVersion(bytes.toByteArray());
+            return parseRelease(bytes.toByteArray());
         }
     }
 
-    static File download(Context context, String version, ProgressListener progress, CancelHandle cancel)
+    static File download(Context context, Release release, ProgressListener progress, CancelHandle cancel)
             throws Exception {
-        String url = downloadUrl(version);
+        String url = release.downloadUrl();
         File dir = updateDirectory(context);
         if (dir == null || (!dir.isDirectory() && !dir.mkdirs())) {
             throw new UpdateError("无法创建更新下载目录。");
         }
         cleanupOldUpdates(dir);
-        File target = new File(dir, "cjmusic_" + version + ".apk");
+        File target = new File(dir, release.apk);
         File temp = new File(dir, target.getName() + ".part");
         Request request = new Request.Builder()
                 .url(url)
@@ -124,7 +126,7 @@ final class AppUpdate {
             if (total > 0 && downloaded != total) {
                 throw new UpdateError("安装包下载不完整，请重试。");
             }
-            verifyApk(context, temp, version);
+            verifyApk(context, temp, release.version);
             if (target.exists()) target.delete();
             if (!temp.renameTo(target)) throw new UpdateError("无法保存校验后的安装包。");
             if (Build.VERSION.SDK_INT < 24) {
@@ -181,14 +183,13 @@ final class AppUpdate {
         if (!context.getPackageName().equals(archive.packageName)) {
             throw new UpdateError("安装包包名不匹配（" + archive.packageName + "）。");
         }
-        if (expectedVersion != null && archive.versionName != null
-                && valid(archive.versionName) && compare(archive.versionName, expectedVersion) != 0) {
+        if (!expectedVersion.equals(archive.versionName)) {
             throw new UpdateError("安装包版本与预期不一致（" + archive.versionName + "）。");
         }
         try {
             PackageInfo installed = pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNATURES);
-            if (archive.versionCode < installed.versionCode) {
-                throw new UpdateError("安装包内部版本号低于当前版本。");
+            if (archive.versionCode <= installed.versionCode) {
+                throw new UpdateError("安装包内部版本号未高于当前版本。");
             }
             if (!sameSignatures(installed.signatures, archive.signatures)) {
                 throw new UpdateError("安装包签名与当前应用不一致，已拒绝安装。");
@@ -208,12 +209,35 @@ final class AppUpdate {
         return true;
     }
 
-    static String parseVersion(byte[] bytes) throws UpdateError {
-        String version = new String(bytes, StandardCharsets.UTF_8).trim();
-        if (version.startsWith("\uFEFF")) version = version.substring(1).trim();
-        if (version.startsWith("<")) throw new UpdateError("更新地址返回网页，请检查文件直链。");
-        if (!valid(version)) throw new UpdateError("版本文件应只包含一行版本号，例如 0.2.0。");
-        return version;
+    static Release parseRelease(byte[] bytes) throws UpdateError {
+        String json = new String(bytes, StandardCharsets.UTF_8).trim();
+        if (json.startsWith("\uFEFF")) json = json.substring(1).trim();
+        try {
+            JSONObject manifest = new JSONObject(json);
+            Object version = manifest.opt("version");
+            Object apk = manifest.opt("apk");
+            if (version instanceof String && valid((String) version)
+                    && apk instanceof String && ((String) apk).matches("[A-Za-z0-9_-][A-Za-z0-9._-]*\\.apk")) {
+                return new Release((String) version, (String) apk);
+            }
+        } catch (JSONException ignored) {
+            // Invalid manifests use the same error as invalid fields.
+        }
+        throw new UpdateError("更新清单格式不正确。");
+    }
+
+    static final class Release {
+        final String version;
+        final String apk;
+
+        private Release(String version, String apk) {
+            this.version = version;
+            this.apk = apk;
+        }
+
+        String downloadUrl() {
+            return BASE + apk;
+        }
     }
 
     static final class UpdateError extends IOException {
@@ -222,13 +246,13 @@ final class AppUpdate {
 
     static final class Versions {
         final String installed;
-        final String latest;
+        final Release latest;
         final boolean newer;
 
-        Versions(String installed, String latest) {
+        Versions(String installed, Release latest) {
             this.installed = installed;
             this.latest = latest;
-            newer = compare(latest, installed) > 0;
+            newer = compare(latest.version, installed) > 0;
         }
     }
 
@@ -241,11 +265,6 @@ final class AppUpdate {
             if (comparison != 0) return comparison;
         }
         return 0;
-    }
-
-    static String downloadUrl(String version) {
-        if (!valid(version)) throw new IllegalArgumentException("版本号格式不正确");
-        return BASE + "cjmusic_" + version + ".apk";
     }
 
     private static boolean valid(String version) {

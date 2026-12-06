@@ -45,11 +45,12 @@
     </style>
     <style name="CabinNav" parent="CabinButton">
         <item name="android:background">@drawable/selector_nav_item</item>
+        <item name="android:minWidth">@dimen/touch</item>
         <item name="android:gravity">center</item>
         <item name="android:textSize">@dimen/size_nav</item>
         <item name="android:drawablePadding">@dimen/space_xs</item>
-        <item name="android:paddingLeft">@dimen/space_lg</item>
-        <item name="android:paddingRight">@dimen/space_lg</item>
+        <item name="android:paddingStart">@dimen/space_sm</item>
+        <item name="android:paddingEnd">@dimen/space_sm</item>
         <item name="android:singleLine">true</item>
         <item name="android:ellipsize">end</item>
     </style>

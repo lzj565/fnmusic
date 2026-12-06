@@ -4,14 +4,22 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.os.*;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
 import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
+    private static final CabinIcon.Kind[] LIBRARY_TAB_ICONS = {
+            CabinIcon.Kind.LIBRARY, CabinIcon.Kind.ARTIST, CabinIcon.Kind.ALBUM,
+            CabinIcon.Kind.PLAYLIST, CabinIcon.Kind.HEART, CabinIcon.Kind.RECENT
+    };
+
     private CabinTheme currentTheme = CabinTheme.DARK;
+    private Runnable applyLoginTheme;
     private int BG, TEXT, MUTED, GREEN;
     private int selectedTab;
     private boolean visible;
@@ -187,36 +195,129 @@ public final class MainActivity extends Activity {
         covers.setPlaybackBusy(false);
         LinearLayout screen = newScreen();
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+
+        FrameLayout content = new FrameLayout(this);
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         LinearLayout form = column();
-        scroll.addView(form);
-        TextView title = label("飞牛音乐", 32, TEXT);
+        int formPadding = dimension(R.dimen.space_xl);
+        int gap = dimension(R.dimen.space_sm);
+        int availableWidth = dp(getResources().getConfiguration().screenWidthDp)
+                - screen.getPaddingLeft() - screen.getPaddingRight();
+        int formWidth = availableWidth > 0 ? Math.min(dp(520), availableWidth) : -1;
+        content.addView(form, new FrameLayout.LayoutParams(formWidth, -2, Gravity.CENTER));
+        form.setPadding(formPadding, formPadding, formPadding, formPadding);
+        form.setFocusableInTouchMode(true);
+
+        TextView title = label("飞牛音乐", 22, TEXT);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         form.addView(title);
-        EditText address = loginField("NAS 地址，例如 http://192.168.1.10:5666", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        TextView addressLabel = label("NAS 地址", 15, MUTED);
+        addLoginRow(form, addressLabel, gap);
+
+        String savedAddress = prefs.getString("address", "");
+        RadioGroup protocols = new RadioGroup(this);
+        protocols.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton http = loginProtocol("HTTP");
+        RadioButton https = loginProtocol("HTTPS");
+        RadioGroup.LayoutParams httpParams = new RadioGroup.LayoutParams(0, -2, 1f);
+        httpParams.rightMargin = gap;
+        protocols.addView(http, httpParams);
+        protocols.addView(https, new RadioGroup.LayoutParams(0, -2, 1f));
+        protocols.setOnCheckedChangeListener((group, checkedId) -> {
+            http.setSelected(checkedId == http.getId());
+            https.setSelected(checkedId == https.getId());
+        });
+        protocols.check(savedAddress.startsWith("https://") ? https.getId() : http.getId());
+        form.addView(protocols);
+
+        EditText address = loginField("例如 192.168.1.10:5666", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         EditText user = loginField("账号", InputType.TYPE_CLASS_TEXT);
         EditText password = loginField("密码", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        address.setText(prefs.getString("address", ""));
+        address.setId(View.generateViewId());
+        addressLabel.setLabelFor(address.getId());
+        address.setText(withoutLoginProtocol(savedAddress));
+        address.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
+
+            @Override public void afterTextChanged(Editable text) {
+                String value = text.toString().trim();
+                String host = withoutLoginProtocol(value);
+                int prefixLength = value.length() - host.length();
+                if (prefixLength == 0) return;
+                protocols.check(value.regionMatches(true, 0, "https://", 0, 8)
+                        ? https.getId() : http.getId());
+                text.delete(0, text.toString().indexOf(value) + prefixLength);
+            }
+        });
         user.setText(prefs.getString("user", ""));
-        form.setFocusableInTouchMode(true);
-        form.addView(address);
-        form.addView(user);
-        form.addView(password);
-        TextView feedback = label(message, 17, MUTED);
+        addLoginRow(form, address, gap);
+        addLoginRow(form, user, gap);
+        addLoginRow(form, password, gap);
+
+        TextView feedback = label(message, 15, MUTED);
+        feedback.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
         Button submit = button("登录", true, null);
-        form.addView(submit);
-        form.addView(feedback);
-        Button device = button("设备信息", false, this::showDevice);
-        form.addView(device);
-        form.addView(button("检查更新", false, this::checkUpdate));
+        addLoginRow(form, submit, gap);
+        addLoginRow(form, feedback, gap);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        List<Button> actionButtons = new ArrayList<>();
+        actionButtons.add(button("设备信息", false, this::showDevice));
+        actionButtons.add(button("检查更新", false, this::checkUpdate));
         if (HttpClients.getTrustedCerts(this).count() > 0) {
-            form.addView(button("HTTPS 证书", false, this::showTrustedCerts));
+            actionButtons.add(button("HTTPS 证书", false, this::showTrustedCerts));
         }
+        for (Button action : actionButtons) {
+            action.setPadding(0, 0, 0, 0);
+            actions.addView(action, new LinearLayout.LayoutParams(0, -1, 1f));
+        }
+        form.addView(actions, new LinearLayout.LayoutParams(-1, dimension(R.dimen.touch)));
+
+        applyLoginTheme = () -> {
+            screen.setBackgroundColor(BG);
+            form.setBackground(currentTheme.playerPanelBackground(this));
+            title.setTextColor(TEXT);
+            addressLabel.setTextColor(MUTED);
+            feedback.setTextColor(MUTED);
+            android.content.res.ColorStateList protocolColors = new android.content.res.ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[0]},
+                    new int[]{currentTheme.controlAccentText(), TEXT});
+            for (RadioButton protocol : new RadioButton[]{http, https}) {
+                protocol.setBackground(currentTheme.navCapsuleSelector(this));
+                protocol.setTextColor(protocolColors);
+            }
+            for (EditText input : new EditText[]{address, user, password}) {
+                input.setBackground(currentTheme.gridCardSelector(this));
+                input.setPadding(formPadding, 0, formPadding, 0);
+                input.setTextColor(TEXT);
+                input.setHintTextColor(MUTED);
+            }
+            submit.setBackground(currentTheme.primaryButtonSelector(this));
+            submit.setTextColor(currentTheme.accentText);
+            for (Button action : actionButtons) {
+                action.setBackground(currentTheme.transparentTextButtonSelector(this));
+                action.setTextColor(MUTED);
+            }
+        };
+        applyLoginTheme.run();
         form.requestFocus();
         submit.setOnClickListener(view -> {
             hideKeyboard(form.findFocus());
             form.requestFocus();
             feedback.setOnClickListener(null);
-            String server = address.getText().toString();
+            feedback.setVisibility(View.VISIBLE);
+            String host = address.getText().toString().trim();
+            if (host.isEmpty()) {
+                feedback.setText("请输入 NAS 地址");
+                return;
+            }
+            String protocol = https.isChecked() ? "https://" : "http://";
+            String server = protocol + host;
             String name = user.getText().toString().trim();
             String secret = password.getText().toString();
             if (name.isEmpty() || secret.isEmpty()) {
@@ -263,6 +364,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openLibrary(MusicApi source) {
+        applyLoginTheme = null;
         api = source;
         setContentView(R.layout.player_screen);
         networkSpeed = findViewById(R.id.network_speed);
@@ -484,8 +586,7 @@ public final class MainActivity extends Activity {
         searchButton = findViewById(R.id.search);
         themeToggleButton = findViewById(R.id.theme_toggle);
         settingsButton = findViewById(R.id.settings);
-        searchButton.setCompoundDrawablePadding(dp(8));
-        searchButton.setPadding(dp(16), 0, dp(22), 0);
+        Button roamButton = findViewById(R.id.roam);
         searchButton.setOnClickListener(view -> showSearch());
         themeToggleButton.setOnClickListener(view -> toggleThemeQuick());
         themeToggleButton.setOnLongClickListener(view -> {
@@ -493,12 +594,12 @@ public final class MainActivity extends Activity {
             return true;
         });
         settingsButton.setOnClickListener(view -> showSettings());
+        roamButton.setOnClickListener(view -> startRoaming());
         int[] ids = {R.id.tab_all, R.id.tab_artist, R.id.tab_album, R.id.tab_playlist, R.id.tab_favorites, R.id.tab_recent};
         libraryTabs.clear();
         for (int i = 0; i < ids.length; i++) {
             Button tab = findViewById(ids[i]);
             final int option = i;
-            tab.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
             tab.setOnClickListener(view -> selectLibraryTab(option));
             libraryTabs.add(tab);
         }
@@ -792,10 +893,17 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < libraryTabs.size(); i++) {
             Button tab = libraryTabs.get(i);
             boolean selected = i == selectedTab;
+            int color = selected ? currentTheme.controlAccentText() : currentTheme.navUnselectedText;
             tab.setSelected(selected);
-            tab.setTextColor(selected ? currentTheme.controlAccentText() : currentTheme.navUnselectedText);
+            setLibraryNavAppearance(tab, LIBRARY_TAB_ICONS[i], color);
             tab.setTypeface(selected ? mediumTypeface() : android.graphics.Typeface.SANS_SERIF);
         }
+    }
+
+    private void setLibraryNavAppearance(Button button, CabinIcon.Kind icon, int color) {
+        button.setTextColor(color);
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                new CabinIcon(icon, dimension(R.dimen.nav_icon), color), null, null, null);
     }
 
     private static android.graphics.Typeface mediumTypeface() {
@@ -833,6 +941,48 @@ public final class MainActivity extends Activity {
             case 5: showRecent(); break;
             default: break;
         }
+    }
+
+    private void startRoaming() {
+        if (api == null || playback == null) return;
+        int request = ++generation;
+        more.setEnabled(false);
+        setLibraryStatus("正在随机挑选曲目…");
+        MusicApi source = api;
+        run(() -> {
+            MusicApi.TrackPage first = source.tracks("", 1, false);
+            if (first.tracks.isEmpty()) throw new IllegalStateException("曲库中没有可播放的歌曲");
+            return new RoamingStart(first);
+        }, start -> {
+            if (request != generation || destroyed) return;
+            playlistId = "";
+            playlists = false;
+            tracks.clear();
+            tracks.addAll(start.page.tracks);
+            page = 2;
+            haveMore = start.page.more;
+            libraryTitle = "漫游";
+            libraryTotal = start.page.total;
+            updateBrowserMode(false);
+            adapter.notifyDataSetChanged();
+            renderLibraryTitle();
+            heading.setVisibility(View.VISIBLE);
+            back.setVisibility(View.GONE);
+            setLibraryStatus("");
+            updateLoadMore();
+            startService(new Intent(this, PlaybackService.class));
+            playback.setPlaybackMode(PlaybackMode.SHUFFLE);
+            playback.play(source, "", tracks, new Random().nextInt(tracks.size()), page, haveMore);
+        }, error -> {
+            if (request != generation || destroyed) return;
+            more.setEnabled(haveMore);
+            setLibraryStatus(message(error));
+        });
+    }
+
+    private static final class RoamingStart {
+        final MusicApi.TrackPage page;
+        RoamingStart(MusicApi.TrackPage page) { this.page = page; }
     }
 
     private final class BrowseState {
@@ -1691,7 +1841,8 @@ public final class MainActivity extends Activity {
         CabinTheme resolved = CabinTheme.resolve(prefs, config);
         if (resolved != currentTheme) {
             syncThemeColors(resolved);
-            applyThemeToLibrary();
+            if (applyLoginTheme != null) applyLoginTheme.run();
+            else applyThemeToLibrary();
         }
     }
 
@@ -1754,11 +1905,8 @@ public final class MainActivity extends Activity {
 
         if (searchButton != null) {
             searchButton.setBackground(currentTheme.searchPillBackground(this));
-            searchButton.setTextColor(currentTheme.navUnselectedText);
             searchButton.setTypeface(android.graphics.Typeface.SANS_SERIF);
-            searchButton.setCompoundDrawablesWithIntrinsicBounds(
-                    new CabinIcon(CabinIcon.Kind.SEARCH, dimension(R.dimen.nav_icon), currentTheme.navUnselectedText),
-                    null, null, null);
+            setLibraryNavAppearance(searchButton, CabinIcon.Kind.SEARCH, currentTheme.navUnselectedText);
         }
         if (themeToggleButton != null) {
             CabinTheme.Mode activeMode = CabinTheme.readMode(prefs);
@@ -1772,9 +1920,8 @@ public final class MainActivity extends Activity {
             settingsButton.setBackground(currentTheme.flatCircleButtonSelector());
             setIcon(settingsButton, CabinIcon.Kind.SETTINGS, currentTheme.navUnselectedText);
         }
-        for (Button tab : libraryTabs) {
-            tab.setBackground(currentTheme.navCapsuleSelector(this));
-        }
+        findViewById(R.id.library_nav_tabs).setBackground(currentTheme.libraryNavBackground(this));
+        for (Button tab : libraryTabs) tab.setBackground(currentTheme.libraryTabSelector(this));
         refreshLibraryTabAppearance();
 
         if (back != null) {
@@ -2076,14 +2223,14 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("关闭", null).show();
         run(() -> {
             String installed = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-            String latest = AppUpdate.latest();
+            AppUpdate.Release latest = AppUpdate.latest();
             return new AppUpdate.Versions(installed, latest);
         }, versions -> {
             if (!dialog.isShowing()) return;
             dialog.dismiss();
             AlertDialog.Builder result = new AlertDialog.Builder(this).setTitle("检查更新")
                     .setNegativeButton("关闭", null);
-            String summary = getString(R.string.update_versions, versions.installed, versions.latest);
+            String summary = getString(R.string.update_versions, versions.installed, versions.latest.version);
             if (!versions.newer) {
                 result.setMessage(getString(R.string.update_current, summary));
             } else {
@@ -2103,7 +2250,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void downloadUpdate(String version) {
+    private void downloadUpdate(AppUpdate.Release release) {
         LinearLayout content = column();
         content.setPadding(dp(20), dp(14), dp(20), dp(10));
         TextView progressText = label("正在连接更新服务器…", 16, TEXT);
@@ -2117,13 +2264,13 @@ public final class MainActivity extends Activity {
 
         AppUpdate.CancelHandle cancelHandle = new AppUpdate.CancelHandle();
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("正在下载 " + version)
+                .setTitle("正在下载 " + release.version)
                 .setView(content)
                 .setCancelable(false)
                 .setNegativeButton("取消", (ignored, which) -> cancelHandle.cancel())
                 .show();
 
-        run(() -> AppUpdate.download(this, version, (downloaded, total) -> handler.post(() -> {
+        run(() -> AppUpdate.download(this, release, (downloaded, total) -> handler.post(() -> {
             if (destroyed || !dialog.isShowing()) return;
             if (total > 0) {
                 if (bar.isIndeterminate()) bar.setIndeterminate(false);
@@ -2140,7 +2287,7 @@ public final class MainActivity extends Activity {
                 startActivity(AppUpdate.installIntent(this, apk));
             } catch (Exception e) {
                 Toast.makeText(this, "无法调起系统安装器，请尝试复制或浏览器下载", Toast.LENGTH_SHORT).show();
-                openUpdate(version);
+                openUpdate(release);
             }
         }, error -> {
             if (dialog.isShowing()) dialog.dismiss();
@@ -2152,14 +2299,14 @@ public final class MainActivity extends Activity {
                     : TlsProblem.isTls(error) ? TlsProblem.reason(error)
                     : "下载更新失败，请检查网络连接。";
             new AlertDialog.Builder(this).setTitle("下载失败").setMessage(reason)
-                    .setPositiveButton("重试", (d, w) -> downloadUpdate(version))
-                    .setNeutralButton("浏览器下载", (d, w) -> openUpdate(version))
+                    .setPositiveButton("重试", (d, w) -> downloadUpdate(release))
+                    .setNeutralButton("浏览器下载", (d, w) -> openUpdate(release))
                     .setNegativeButton("关闭", null).show();
         });
     }
 
-    private void openUpdate(String version) {
-        String url = AppUpdate.downloadUrl(version);
+    private void openUpdate(AppUpdate.Release release) {
+        String url = release.downloadUrl();
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
         } catch (ActivityNotFoundException e) {
@@ -2212,12 +2359,33 @@ public final class MainActivity extends Activity {
         return result;
     }
 
+    private void addLoginRow(LinearLayout form, View view, int topMargin) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = topMargin;
+        form.addView(view, params);
+    }
+
+    private RadioButton loginProtocol(String title) {
+        RadioButton protocol = new RadioButton(this);
+        protocol.setId(View.generateViewId());
+        protocol.setText(title);
+        protocol.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dimension(R.dimen.size_nav));
+        protocol.setButtonDrawable((android.graphics.drawable.Drawable) null);
+        protocol.setGravity(Gravity.CENTER);
+        protocol.setMinHeight(dimension(R.dimen.touch));
+        protocol.setMinimumHeight(dimension(R.dimen.touch));
+        protocol.setPadding(0, 0, 0, 0);
+        return protocol;
+    }
+
+    private static String withoutLoginProtocol(String address) {
+        return address.replaceFirst("(?i)^https?://", "");
+    }
+
     private EditText loginField(String hint, int inputType) {
-        Context context = currentTheme == CabinTheme.LIGHT
-                ? new ContextThemeWrapper(this, android.R.style.Theme_Holo_Light) : this;
-        EditText result = field(context, hint, inputType);
-        result.setTextColor(TEXT);
-        result.setHintTextColor(MUTED);
+        EditText result = field(hint, inputType);
+        result.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dimension(R.dimen.size_song));
+        result.setMinHeight(dimension(R.dimen.touch));
         return result;
     }
 

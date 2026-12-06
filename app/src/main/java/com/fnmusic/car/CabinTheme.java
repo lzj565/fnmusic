@@ -216,6 +216,32 @@ enum CabinTheme {
         return states;
     }
 
+    Drawable libraryNavBackground(Context context) {
+        return solid(playerBackground, context.getResources().getDimension(R.dimen.capsule_radius));
+    }
+
+    Drawable libraryTabSelector(Context context) {
+        Resources res = context.getResources();
+        float radius = res.getDimension(R.dimen.capsule_radius);
+        int inset = res.getDimensionPixelOffset(R.dimen.nav_vertical_inset);
+        int stroke = res.getDimensionPixelSize(R.dimen.stroke);
+        GradientDrawable selectedFocused = solid(controlAccent(), radius);
+        selectedFocused.setStroke(stroke, controlAccentText());
+        GradientDrawable focused = solid(pressed, radius);
+        focused.setStroke(stroke, navUnselectedText);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_pressed},
+                inset(solid(DARK.accentPressed, radius), inset));
+        states.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_focused},
+                inset(selectedFocused, inset));
+        states.addState(new int[]{android.R.attr.state_selected}, inset(solid(controlAccent(), radius), inset));
+        states.addState(new int[]{android.R.attr.state_pressed}, inset(solid(pressed, radius), inset));
+        states.addState(new int[]{android.R.attr.state_focused}, inset(focused, inset));
+        states.addState(new int[0], inset(new ColorDrawable(Color.TRANSPARENT), inset));
+        return states;
+    }
+
     Drawable buttonSelector(Context context) {
         float radius = context.getResources().getDimension(R.dimen.card_radius);
         StateListDrawable states = new StateListDrawable();
