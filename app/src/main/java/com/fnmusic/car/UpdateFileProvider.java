@@ -13,7 +13,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 
 /**
- * Exposes verified update APK files over content:// URIs for Android 7.0+ (API 24+)
+ * Exposes update APKs and local downloads over permission-granted content:// URIs
  * without pulling in AndroidX dependencies.
  */
 public final class UpdateFileProvider extends ContentProvider {
@@ -28,16 +28,26 @@ public final class UpdateFileProvider extends ContentProvider {
                 .build();
     }
 
+    static Uri downloadUri(Context context, File root, File file) {
+        Uri.Builder uri = new Uri.Builder().scheme("content")
+                .authority(context.getPackageName() + ".update_provider").appendPath("downloads");
+        String relative = file.getPath().substring(root.getPath().length() + 1);
+        for (String segment : relative.split("/")) uri.appendPath(segment);
+        return uri.build();
+    }
+
     @Override public boolean onCreate() { return true; }
 
     @Override public String getType(Uri uri) {
-        return resolve(uri) != null ? APK_MIME : null;
+        File file = resolve(uri);
+        if (file == null) return null;
+        return "updates".equals(uri.getPathSegments().get(0)) ? APK_MIME : FilesActivity.mimeType(file.getName());
     }
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new SecurityException("Read-only provider");
         File file = resolve(uri);
-        if (file == null || !file.isFile()) throw new FileNotFoundException("Update APK not found");
+        if (file == null || !file.isFile()) throw new FileNotFoundException("File not found");
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
@@ -67,6 +77,22 @@ public final class UpdateFileProvider extends ContentProvider {
         Context context = getContext();
         if (context == null || uri == null) return null;
         java.util.List<String> segments = uri.getPathSegments();
+        if (segments.size() < 2) return null;
+        if ("downloads".equals(segments.get(0))) {
+            try {
+                File root = FilesActivity.downloads(context).getCanonicalFile();
+                File target = root;
+                for (String segment : segments.subList(1, segments.size())) {
+                    if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)
+                            || segment.indexOf('/') >= 0 || segment.indexOf(0) >= 0) return null;
+                    target = new File(target, segment);
+                }
+                FilesActivity.checkPath(root, target);
+                return target;
+            } catch (IOException error) {
+                return null;
+            }
+        }
         if (segments.size() != 2 || !"updates".equals(segments.get(0))) return null;
         String name = segments.get(1);
         if (!name.endsWith(".apk") || name.contains("/") || name.contains("\\")) return null;

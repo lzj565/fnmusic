@@ -20,7 +20,7 @@ import okhttp3.ResponseBody;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-final class MusicApi {
+class MusicApi {
     static final String ARTISTS = "@artists";
     static final String ALBUMS = "@albums";
     static final String FAVORITES = "@favorites";
@@ -33,8 +33,13 @@ final class MusicApi {
     private static final SecureRandom NONCES = new SecureRandom();
     final String base;
     final String token;
+    final boolean relay;
 
     MusicApi(String address, String token) {
+        this(address, token, false);
+    }
+
+    MusicApi(String address, String token, boolean relay) {
         URI uri = URI.create(address.trim());
         String scheme = uri.getScheme();
         if ((!"http".equals(scheme) && !"https".equals(scheme)) ||
@@ -46,14 +51,26 @@ final class MusicApi {
                 .replaceFirst("/music(?:/api/v1)?$", "");
         base = scheme + "://" + uri.getRawAuthority() + path;
         this.token = token;
+        this.relay = relay;
     }
 
     String url(String path) { return base + "/music/api/v1" + path; }
-    String cookie() { return "music-token=" + token; }
+    String cookie() {
+        String music = token.isEmpty() ? "" : "music-token=" + token;
+        return relay ? (music.isEmpty() ? "mode=relay" : "mode=relay; " + music) : music;
+    }
 
     String login(String user, String password, String deviceId) throws Exception {
+        return loginWithDigest(user, passwordDigest(password), deviceId);
+    }
+
+    static String passwordDigest(String password) throws Exception {
+        return hash("SHA-256", password);
+    }
+
+    String loginWithDigest(String user, String digest, String deviceId) throws Exception {
         JSONObject body = new JSONObject().put("username", user)
-                .put("password", hash("SHA-256", password)).put("deviceId", deviceId);
+                .put("password", digest).put("deviceId", deviceId);
         String result = request("/user/password-login", body).optString("userToken");
         if (result.isEmpty()) throw new ApiError("登录响应缺少会话令牌", false);
         return result;
@@ -69,7 +86,7 @@ final class MusicApi {
                 .header("Accept", "application/json")
                 .header("authx", authx(endpoint, payload,
                         100000 + NONCES.nextInt(900000), System.currentTimeMillis()));
-        if (!token.isEmpty()) builder.header("Cookie", cookie());
+        if (relay || !token.isEmpty()) builder.header("Cookie", cookie());
         if (payload != null) {
             builder.post(RequestBody.create(JSON_MEDIA, payload.getBytes(StandardCharsets.UTF_8)));
         }
@@ -107,8 +124,12 @@ final class MusicApi {
     // Mirrors the music Web client's wire signature for the supported JSON endpoints.
     static String authx(URL endpoint, String payload, int nonce, long timestamp) throws Exception {
         String data = payload == null ? canonicalQuery(endpoint.getQuery()) : payload;
-        String input = AUTHX_PREFIX + "_" + endpoint.getPath() + "_" + nonce + "_" +
-                timestamp + "_" + hash("MD5", data) + "_" + MUSIC_API_KEY;
+        return sign(endpoint.getPath(), data, nonce, timestamp, MUSIC_API_KEY);
+    }
+
+    static String sign(String path, String data, int nonce, long timestamp, String key) throws Exception {
+        String input = AUTHX_PREFIX + "_" + path + "_" + nonce + "_" +
+                timestamp + "_" + hash("MD5", data) + "_" + key;
         return "nonce=" + nonce + "&timestamp=" + timestamp + "&sign=" + hash("MD5", input);
     }
 
@@ -129,7 +150,7 @@ final class MusicApi {
         return result.toString();
     }
 
-    private static String hash(String algorithm, String value) throws Exception {
+    static String hash(String algorithm, String value) throws Exception {
         byte[] digest = MessageDigest.getInstance(algorithm)
                 .digest(value.getBytes(StandardCharsets.UTF_8));
         StringBuilder hex = new StringBuilder(digest.length * 2);
@@ -142,6 +163,12 @@ final class MusicApi {
         final java.util.List<Track> tracks = new java.util.ArrayList<>();
         final int total;
         final boolean more;
+
+        TrackPage(java.util.List<Track> items, boolean more) {
+            tracks.addAll(items);
+            total = -1;
+            this.more = more;
+        }
 
         TrackPage(JSONObject data, int page, boolean folders) {
             JSONArray items = data.optJSONArray("list");
@@ -199,6 +226,17 @@ final class MusicApi {
     void favorite(String track, boolean add) throws Exception {
         request(add ? "/favorite-track/create" : "/favorite-track/delete",
                 new JSONObject().put("trackGUID", track));
+    }
+
+    boolean isNetease() { return false; }
+
+    String streamPath(String id) throws Exception {
+        return "/track/stream?guid=" + encode(id);
+    }
+
+    Call coverCall(String cover, int size) throws Exception {
+        return newMediaCall("/static/cover?coverId=" + encode(cover) + "&size=" + size,
+                "GET", null, 8000);
     }
 
     Call newMediaCall(String path, String method, String range, int readTimeoutMs) throws Exception {

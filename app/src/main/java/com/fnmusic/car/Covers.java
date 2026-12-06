@@ -55,10 +55,16 @@ final class Covers {
         @Override public boolean equals(Object other) {
             if (!(other instanceof Key)) return false;
             Key key = (Key) other;
-            return api == key.api && id.equals(key.id);
+            if (!id.equals(key.id)) return false;
+            if (api == key.api) return true;
+            return api instanceof NeteaseSource && key.api instanceof NeteaseSource
+                    && api.base.equals(key.api.base);
         }
 
-        @Override public int hashCode() { return 31 * System.identityHashCode(api) + id.hashCode(); }
+        @Override public int hashCode() {
+            int source = api instanceof NeteaseSource ? api.base.hashCode() : System.identityHashCode(api);
+            return 31 * source + id.hashCode();
+        }
     }
 
     private static final class Binding {
@@ -205,8 +211,7 @@ final class Covers {
 
     private Bitmap fetch(MusicApi api, String cover, int querySize, int maxDecodePx) {
         try {
-            Call call = api.newMediaCall("/static/cover?coverId=" + MusicApi.encode(cover) + "&size=" + querySize,
-                    "GET", null, 4000);
+            Call call = api.coverCall(cover, querySize);
             try (Response response = call.execute()) {
                 if (response.code() != 200) return null;
                 ResponseBody body = response.body();

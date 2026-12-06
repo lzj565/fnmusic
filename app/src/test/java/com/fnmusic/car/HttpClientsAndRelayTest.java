@@ -303,6 +303,50 @@ public class HttpClientsAndRelayTest {
         }
     }
 
+    @Test
+    public void neteaseStreamResolvesThroughGatewayAndKeepsCredentialsOffCdn() throws Exception {
+        TrustedCerts certs = new TrustedCerts(new TrustedCertsTest.MemoryStore());
+        InputStream ca = new ByteArrayInputStream(CERT_B_PEM.getBytes(StandardCharsets.US_ASCII));
+        HttpClients.initForTest(certs, Collections.singletonList(ca));
+
+        try (MockWebServer server = new MockWebServer()) {
+            server.useHttps(serverSocketFactory(CERT_B_PEM, KEY_B_PEM), false);
+            server.start();
+            String endpoint = "https://127.0.0.1:" + server.getPort();
+            server.enqueue(new MockResponse().setBody("{\"url\":\"" + endpoint
+                    + "/cdn/track.mp3\",\"format\":\"mp3\",\"bytes\":10}"));
+            server.enqueue(new MockResponse().setResponseCode(206)
+                    .setHeader("Content-Type", "audio/mpeg")
+                    .setHeader("Content-Range", "bytes 2-5/10").setBody("2345"));
+
+            NeteaseSource source = new NeteaseSource(endpoint + "/netease-api", "session");
+            HttpsAudioRelay relay = new HttpsAudioRelay();
+            try {
+                String played = relay.mount(source, source.streamPath("42"));
+                HttpURLConnection stream = (HttpURLConnection) new URL(played).openConnection();
+                try {
+                    stream.setRequestProperty("Range", "bytes=2-5");
+                    assertEquals(206, stream.getResponseCode());
+                    assertEquals("2345", readText(stream.getInputStream()));
+                } finally {
+                    stream.disconnect();
+                }
+
+                RecordedRequest resolve = server.takeRequest();
+                assertEquals("/netease-api/v1/tracks/42/audio", resolve.getPath());
+                assertEquals("Bearer session", resolve.getHeader("Authorization"));
+                RecordedRequest cdn = server.takeRequest();
+                assertEquals("/cdn/track.mp3", cdn.getPath());
+                assertEquals("bytes=2-5", cdn.getHeader("Range"));
+                assertEquals(null, cdn.getHeader("Authorization"));
+                assertEquals(null, cdn.getHeader("Cookie"));
+                assertEquals(10, MusicApi.audioSize(source.metadata("42")));
+            } finally {
+                relay.close();
+            }
+        }
+    }
+
     private static SSLSocketFactory serverSocketFactory(String certPem, String keyPem) throws Exception {
         X509Certificate cert = TrustedCertsTest.parseCert(certPem);
         String body = keyPem.replace("-----BEGIN PRIVATE KEY-----", "")

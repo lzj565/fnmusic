@@ -15,8 +15,10 @@ import java.util.concurrent.*;
 public final class MainActivity extends Activity {
     private static final CabinIcon.Kind[] LIBRARY_TAB_ICONS = {
             CabinIcon.Kind.LIBRARY, CabinIcon.Kind.ARTIST, CabinIcon.Kind.ALBUM,
-            CabinIcon.Kind.PLAYLIST, CabinIcon.Kind.HEART, CabinIcon.Kind.RECENT
+            CabinIcon.Kind.PLAYLIST, CabinIcon.Kind.HEART, CabinIcon.Kind.RECENT, CabinIcon.Kind.WAVEFORM
     };
+
+    private static final String PLAYER_ON_LEFT = "playerOnLeft";
 
     private CabinTheme currentTheme = CabinTheme.DARK;
     private Runnable applyLoginTheme;
@@ -52,6 +54,7 @@ public final class MainActivity extends Activity {
     private final ArrayList<Track> tracks = new ArrayList<>();
     private SharedPreferences prefs;
     private MusicApi api;
+    private NeteasePanel neteasePanel;
     private PlaybackService playback;
     private TextView heading, headingCount, status, now, artist, time;
     private TextView networkSpeed;
@@ -93,6 +96,7 @@ public final class MainActivity extends Activity {
     private Lyrics lyrics;
     private boolean destroyed;
     private KeyDiagnostics keyDiagnostics;
+    private AlertDialog networkDiagnosticsDialog;
     private int renderedSecond = -1;
     private int renderedDuration = -1;
 
@@ -121,6 +125,7 @@ public final class MainActivity extends Activity {
         super.onStart();
         visible = true;
         covers.setActive(true);
+        if (neteasePanel != null) neteasePanel.setActive(neteasePanel.getVisibility() == View.VISIBLE);
         if (playback != null) playback.setStateListener(playbackObserver);
         evaluateAutoTheme();
         handler.post(refresh);
@@ -138,6 +143,7 @@ public final class MainActivity extends Activity {
         receiveRate.reset();
         cancelLyricFade();
         covers.setActive(false);
+        if (neteasePanel != null) neteasePanel.setActive(false);
         super.onStop();
     }
 
@@ -152,26 +158,33 @@ public final class MainActivity extends Activity {
         cancelLyricFade();
         handler.removeCallbacksAndMessages(null);
         unbindService(connection);
+        closeNeteasePanel();
         network.shutdownNow();
         covers.close();
         if (keyDiagnostics != null) keyDiagnostics.close();
+        if (networkDiagnosticsDialog != null) networkDiagnosticsDialog.dismiss();
         super.onDestroy();
     }
 
     private void restore(String token) {
         showLogin("正在验证会话…");
         int request = ++generation;
-        String address = prefs.getString("address", "");
+        String address = prefs.getString("loginAddress", prefs.getString("address", ""));
+        String previousBase = prefs.getString("address", "");
+        boolean previousRelay = prefs.getBoolean("relay", false);
         run(() -> {
-            MusicApi source = new MusicApi(address, token);
+            MusicApi source = FnConnect.resolve(address, token);
             source.get("/user/me");
             return source;
         }, source -> {
-            if (request == generation) openLibrary(source);
+            if (request == generation) {
+                prefs.edit().putString("address", source.base).putBoolean("relay", source.relay).apply();
+                openLibrary(source);
+            }
         }, error -> {
             if (request != generation) return;
             if (error instanceof java.io.IOException) {
-                MusicApi stored = new MusicApi(address, token);
+                MusicApi stored = new MusicApi(previousBase, token, previousRelay);
                 if (!RecentTracks.read(this, stored).isEmpty()) {
                     openLibrary(stored);
                     selectLibraryTab(5);
@@ -186,6 +199,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showLogin(String message) {
+        closeNeteasePanel();
         closeImmersivePlayer();
         now = null;
         networkSpeed = null;
@@ -214,26 +228,36 @@ public final class MainActivity extends Activity {
         TextView title = label("飞牛音乐", 22, TEXT);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         form.addView(title);
+        String cloudEntry = prefs.getString(NeteasePanel.TOKEN, "").isEmpty()
+                ? "网易云扫码登录" : "进入网易云音乐";
+        Button cloudLogin = button(cloudEntry, false, this::openStandaloneNetease);
+        addLoginRow(form, cloudLogin, gap);
         TextView addressLabel = label("NAS 地址", 15, MUTED);
         addLoginRow(form, addressLabel, gap);
 
-        String savedAddress = prefs.getString("address", "");
+        String savedAddress = prefs.getString("loginAddress", prefs.getString("address", ""));
         RadioGroup protocols = new RadioGroup(this);
         protocols.setOrientation(RadioGroup.HORIZONTAL);
         RadioButton http = loginProtocol("HTTP");
         RadioButton https = loginProtocol("HTTPS");
+        RadioButton connect = loginProtocol("FN Connect");
+        EditText address = loginField("例如 192.168.1.10:5666", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         RadioGroup.LayoutParams httpParams = new RadioGroup.LayoutParams(0, -2, 1f);
         httpParams.rightMargin = gap;
         protocols.addView(http, httpParams);
         protocols.addView(https, new RadioGroup.LayoutParams(0, -2, 1f));
+        protocols.addView(connect, new RadioGroup.LayoutParams(0, -2, 1.5f));
         protocols.setOnCheckedChangeListener((group, checkedId) -> {
             http.setSelected(checkedId == http.getId());
             https.setSelected(checkedId == https.getId());
+            connect.setSelected(checkedId == connect.getId());
+            addressLabel.setText(checkedId == connect.getId() ? "FN Connect" : "NAS 地址");
+            address.setHint(checkedId == connect.getId() ? "FN ID 或 FN Connect 地址" : "例如 192.168.1.10:5666");
         });
-        protocols.check(savedAddress.startsWith("https://") ? https.getId() : http.getId());
+        protocols.check(FnConnect.isEntry(savedAddress) ? connect.getId()
+                : savedAddress.startsWith("https://") ? https.getId() : http.getId());
         form.addView(protocols);
 
-        EditText address = loginField("例如 192.168.1.10:5666", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         EditText user = loginField("账号", InputType.TYPE_CLASS_TEXT);
         EditText password = loginField("密码", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         address.setId(View.generateViewId());
@@ -248,12 +272,15 @@ public final class MainActivity extends Activity {
                 String host = withoutLoginProtocol(value);
                 int prefixLength = value.length() - host.length();
                 if (prefixLength == 0) return;
-                protocols.check(value.regionMatches(true, 0, "https://", 0, 8)
-                        ? https.getId() : http.getId());
+                protocols.check(FnConnect.isEntry(value) ? connect.getId()
+                        : value.regionMatches(true, 0, "https://", 0, 8) ? https.getId() : http.getId());
                 text.delete(0, text.toString().indexOf(value) + prefixLength);
             }
         });
-        user.setText(prefs.getString("user", ""));
+        String savedUser = prefs.getString("user", "");
+        String savedLogin = prefs.getString(RememberedFnLogin.PREFERENCE, "");
+        user.setText(savedUser);
+        if (!savedLogin.isEmpty()) password.setHint("已保存密码，可直接登录");
         addLoginRow(form, address, gap);
         addLoginRow(form, user, gap);
         addLoginRow(form, password, gap);
@@ -287,7 +314,7 @@ public final class MainActivity extends Activity {
             android.content.res.ColorStateList protocolColors = new android.content.res.ColorStateList(
                     new int[][]{new int[]{android.R.attr.state_checked}, new int[0]},
                     new int[]{currentTheme.controlAccentText(), TEXT});
-            for (RadioButton protocol : new RadioButton[]{http, https}) {
+            for (RadioButton protocol : new RadioButton[]{http, https, connect}) {
                 protocol.setBackground(currentTheme.navCapsuleSelector(this));
                 protocol.setTextColor(protocolColors);
             }
@@ -297,6 +324,8 @@ public final class MainActivity extends Activity {
                 input.setTextColor(TEXT);
                 input.setHintTextColor(MUTED);
             }
+            cloudLogin.setBackground(currentTheme.buttonSelector(this));
+            cloudLogin.setTextColor(TEXT);
             submit.setBackground(currentTheme.primaryButtonSelector(this));
             submit.setTextColor(currentTheme.accentText);
             for (Button action : actionButtons) {
@@ -317,10 +346,17 @@ public final class MainActivity extends Activity {
                 return;
             }
             String protocol = https.isChecked() ? "https://" : "http://";
-            String server = protocol + host;
+            String server;
+            try {
+                server = connect.isChecked() || FnConnect.isEntry(protocol + host)
+                        ? FnConnect.entry(host) : new MusicApi(protocol + host, "").base;
+            } catch (IllegalArgumentException error) {
+                feedback.setText(error.getMessage());
+                return;
+            }
             String name = user.getText().toString().trim();
             String secret = password.getText().toString();
-            if (name.isEmpty() || secret.isEmpty()) {
+            if (name.isEmpty() || (secret.isEmpty() && savedLogin.isEmpty())) {
                 feedback.setText("请输入账号和密码");
                 return;
             }
@@ -329,16 +365,44 @@ public final class MainActivity extends Activity {
             submit.setEnabled(false);
             feedback.setText("正在登录…");
             run(() -> {
-                MusicApi source = new MusicApi(server, "");
-                return new MusicApi(source.base, source.login(name, secret, deviceId));
-            }, source -> {
+                boolean reusePassword = secret.isEmpty();
+                if (reusePassword && (!server.equals(savedAddress) || !name.equals(savedUser))) {
+                    throw new MusicApi.ApiError("地址或账号已更改，请输入密码", false);
+                }
+                String digest;
+                try {
+                    digest = reusePassword ? RememberedFnLogin.load(savedLogin) : MusicApi.passwordDigest(secret);
+                } catch (Exception error) {
+                    throw new MusicApi.ApiError("无法读取已保存的登录信息，请重新输入密码", false);
+                }
+                MusicApi source = FnConnect.resolve(server, "");
+                MusicApi loggedIn = new MusicApi(source.base, source.loginWithDigest(name, digest, deviceId), source.relay);
+                String encrypted = savedLogin;
+                if (!reusePassword) {
+                    try {
+                        encrypted = RememberedFnLogin.save(getApplicationContext(), digest);
+                    } catch (Exception unavailable) {
+                        encrypted = "";
+                    }
+                }
+                return new FnLoginResult(loggedIn, encrypted);
+            }, result -> {
                 if (request != generation) return;
+                MusicApi source = result.source;
                 if (playback != null && playback.source() != null &&
                         (!source.base.equals(playback.source().base) || !source.token.equals(playback.source().token))) {
                     playback.stopPlayback();
                 }
-                prefs.edit().putString("address", source.base).putString("user", name)
-                        .putString("token", source.token).apply();
+                if (!source.base.equals(prefs.getString("address", ""))
+                        || !name.equals(prefs.getString("user", ""))) FilesActivity.clearSession();
+                prefs.edit().putString("address", source.base).putString("loginAddress", server)
+                        .putBoolean("relay", source.relay).putString("user", name)
+                        .putString("token", source.token)
+                        .putString(RememberedFnLogin.PREFERENCE, result.encrypted).apply();
+                if (result.encrypted.isEmpty()) {
+                    Toast.makeText(this, "登录成功，设备未能保存密码", Toast.LENGTH_LONG).show();
+                }
+                FilesActivity.rememberSession(source.token, secret);
                 openLibrary(source);
             }, error -> {
                 if (request != generation) return;
@@ -355,6 +419,16 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private static final class FnLoginResult {
+        final MusicApi source;
+        final String encrypted;
+
+        FnLoginResult(MusicApi source, String encrypted) {
+            this.source = source;
+            this.encrypted = encrypted;
+        }
+    }
+
     private String deviceId() {
         String id = prefs.getString("device", "");
         if (!id.isEmpty()) return id;
@@ -364,6 +438,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openLibrary(MusicApi source) {
+        closeNeteasePanel();
         applyLoginTheme = null;
         api = source;
         setContentView(R.layout.player_screen);
@@ -437,6 +512,7 @@ public final class MainActivity extends Activity {
         more = findViewById(R.id.load_more);
         more.setOnClickListener(view -> load());
         bindLibraryTabs();
+        bindMusicSources();
         bindPlayer();
         fitLandscapePlayer();
         lastTrack = null;
@@ -446,7 +522,8 @@ public final class MainActivity extends Activity {
         renderedLyrics = null;
         renderedLyricTime = null;
         renderedCoverKey = null;
-        selectLibraryTab(0);
+        if (source == null) showMusicSource(true);
+        else selectLibraryTab(0);
         applyThemeToLibrary();
         renderIfVisible();
     }
@@ -466,8 +543,10 @@ public final class MainActivity extends Activity {
         if (list == null || libraryGrid == null) return;
         list.setVisibility(gridMode ? View.GONE : View.VISIBLE);
         libraryGrid.setVisibility(gridMode ? View.VISIBLE : View.GONE);
-        covers.setRequestSize(gridMode ? 192 : 96);
-        covers.attach(gridMode ? libraryGrid : list);
+        if (!browsingNetease()) {
+            covers.setRequestSize(gridMode ? 192 : 96);
+            covers.attach(gridMode ? libraryGrid : list);
+        }
         if (gridMode && libraryGrid.getWidth() > 0) updateGridColumns(libraryGrid.getWidth());
     }
 
@@ -582,11 +661,70 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void bindMusicSources() {
+        FrameLayout slot = findViewById(R.id.library_slot);
+        neteasePanel = new NeteasePanel(this, prefs, covers, (source, path, queue, selected, next) -> {
+            if (playback == null) {
+                Toast.makeText(this, "播放器正在启动，请稍后再试", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            startService(new Intent(this, PlaybackService.class));
+            playback.play(source, path, queue, selected,
+                    next < 0 ? 1 : next / NeteaseSource.PAGE_SIZE + 1, next >= 0);
+        });
+        View files = findViewById(R.id.files);
+        files.setVisibility(api == null ? View.GONE : View.VISIBLE);
+        files.setOnClickListener(view -> {
+            if (api != null) FilesActivity.open(this, api, prefs.getString("user", ""));
+        });
+        findViewById(R.id.netease_settings).setOnClickListener(view ->
+                neteasePanel.showSettings(api == null ? () -> showLogin("") : null));
+        neteasePanel.setVisibility(View.GONE);
+        slot.addView(neteasePanel, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private boolean browsingNetease() {
+        return neteasePanel != null && neteasePanel.getVisibility() == View.VISIBLE;
+    }
+
+    private void showMusicSourcePicker() {
+        new AlertDialog.Builder(this).setTitle("浏览音源")
+                .setSingleChoiceItems(new String[]{"飞牛", "网易云"}, browsingNetease() ? 1 : 0,
+                        (dialog, choice) -> {
+                            dialog.dismiss();
+                            showMusicSource(choice == 1);
+                        })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showMusicSource(boolean cloud) {
+        findViewById(R.id.library_root).setVisibility(cloud ? View.GONE : View.VISIBLE);
+        findViewById(R.id.library_nav_tabs).setVisibility(cloud ? View.INVISIBLE : View.VISIBLE);
+        searchButton.setVisibility(cloud ? View.INVISIBLE : View.VISIBLE);
+        neteasePanel.setVisibility(cloud ? View.VISIBLE : View.GONE);
+        neteasePanel.setActive(cloud && visible);
+        findViewById(R.id.netease_settings).setVisibility(cloud ? View.VISIBLE : View.GONE);
+        if (!cloud) {
+            covers.setScrollingFling(false);
+            updateBrowserMode(playlists);
+        }
+    }
+
+    private void openStandaloneNetease() {
+        generation++;
+        openLibrary(null);
+    }
+
+    private void closeNeteasePanel() {
+        if (neteasePanel != null) neteasePanel.close();
+        neteasePanel = null;
+    }
+
     private void bindLibraryTabs() {
         searchButton = findViewById(R.id.search);
         themeToggleButton = findViewById(R.id.theme_toggle);
         settingsButton = findViewById(R.id.settings);
-        Button roamButton = findViewById(R.id.roam);
         searchButton.setOnClickListener(view -> showSearch());
         themeToggleButton.setOnClickListener(view -> toggleThemeQuick());
         themeToggleButton.setOnLongClickListener(view -> {
@@ -594,13 +732,13 @@ public final class MainActivity extends Activity {
             return true;
         });
         settingsButton.setOnClickListener(view -> showSettings());
-        roamButton.setOnClickListener(view -> startRoaming());
-        int[] ids = {R.id.tab_all, R.id.tab_artist, R.id.tab_album, R.id.tab_playlist, R.id.tab_favorites, R.id.tab_recent};
+        int[] ids = {R.id.tab_all, R.id.tab_artist, R.id.tab_album, R.id.tab_playlist, R.id.tab_favorites, R.id.tab_recent, R.id.tab_roam};
         libraryTabs.clear();
         for (int i = 0; i < ids.length; i++) {
             Button tab = findViewById(ids[i]);
             final int option = i;
-            tab.setOnClickListener(view -> selectLibraryTab(option));
+            View target = i < 3 ? tab : (View) tab.getParent();
+            target.setOnClickListener(view -> selectLibraryTab(option));
             libraryTabs.add(tab);
         }
     }
@@ -721,7 +859,8 @@ public final class MainActivity extends Activity {
         setEnabledIfChanged(toggle, hasTrack);
         setEnabledIfChanged(previous, hasTrack);
         setEnabledIfChanged(next, hasTrack);
-        setEnabledIfChanged(favorite, hasTrack);
+        setEnabledIfChanged(favorite, hasTrack && playback != null && playback.source() != null
+                && !playback.source().isNetease());
         setEnabledIfChanged(details, hasTrack);
         setEnabledIfChanged(queueButton, hasTrack);
         setEnabledIfChanged(playbackModeButton, true);
@@ -893,9 +1032,21 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < libraryTabs.size(); i++) {
             Button tab = libraryTabs.get(i);
             boolean selected = i == selectedTab;
-            int color = selected ? currentTheme.controlAccentText() : currentTheme.navUnselectedText;
+            boolean quickTab = i >= 3;
+            int accent = currentTheme == CabinTheme.DARK ? 0xffff565d : 0xffbc2835;
+            int color = selected ? (quickTab ? accent : currentTheme.controlAccentText())
+                    : currentTheme.navUnselectedText;
             tab.setSelected(selected);
-            setLibraryNavAppearance(tab, LIBRARY_TAB_ICONS[i], color);
+            if (quickTab) {
+                FrameLayout target = (FrameLayout) tab.getParent();
+                target.setSelected(selected);
+                target.getChildAt(1).setBackgroundColor(selected ? accent : android.graphics.Color.TRANSPARENT);
+                tab.setTextColor(color);
+                tab.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                        new CabinIcon(LIBRARY_TAB_ICONS[i], dp(20), color), null, null, null);
+            } else {
+                setLibraryNavAppearance(tab, LIBRARY_TAB_ICONS[i], color);
+            }
             tab.setTypeface(selected ? mediumTypeface() : android.graphics.Typeface.SANS_SERIF);
         }
     }
@@ -915,6 +1066,7 @@ public final class MainActivity extends Activity {
         if (split.getOrientation() != LinearLayout.HORIZONTAL) return;
         View library = findViewById(R.id.library_slot);
         View player = findViewById(R.id.player_slot);
+        applyLandscapeOrder();
         split.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int width = r - l;
             if (width <= 0 || width == or - ol) return;
@@ -929,6 +1081,23 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void applyLandscapeOrder() {
+        LinearLayout split = findViewById(R.id.workspace_split);
+        if (split.getOrientation() != LinearLayout.HORIZONTAL) return;
+        View library = findViewById(R.id.library_slot);
+        View player = findViewById(R.id.player_slot);
+        boolean playerLeft = prefs.getBoolean(PLAYER_ON_LEFT, false);
+        int index = playerLeft ? 0 : 1;
+        if (split.indexOfChild(player) != index) {
+            ViewGroup.LayoutParams params = player.getLayoutParams();
+            split.removeView(player);
+            split.addView(player, index, params);
+        }
+        int gap = dimension(R.dimen.space_lg);
+        library.setPadding(playerLeft ? gap : 0, library.getPaddingTop(),
+                playerLeft ? 0 : gap, library.getPaddingBottom());
+    }
+
     private void selectLibraryTab(int option) {
         parentList = null;
         highlightLibraryTab(option);
@@ -939,6 +1108,7 @@ public final class MainActivity extends Activity {
             case 3: browse("", true, "歌单"); break;
             case 4: browse(MusicApi.FAVORITES, false, "收藏"); break;
             case 5: showRecent(); break;
+            case 6: startRoaming(); break;
             default: break;
         }
     }
@@ -946,6 +1116,7 @@ public final class MainActivity extends Activity {
     private void startRoaming() {
         if (api == null || playback == null) return;
         int request = ++generation;
+        busy = true;
         more.setEnabled(false);
         setLibraryStatus("正在随机挑选曲目…");
         MusicApi source = api;
@@ -955,6 +1126,7 @@ public final class MainActivity extends Activity {
             return new RoamingStart(first);
         }, start -> {
             if (request != generation || destroyed) return;
+            busy = false;
             playlistId = "";
             playlists = false;
             tracks.clear();
@@ -975,6 +1147,7 @@ public final class MainActivity extends Activity {
             playback.play(source, "", tracks, new Random().nextInt(tracks.size()), page, haveMore);
         }, error -> {
             if (request != generation || destroyed) return;
+            busy = false;
             more.setEnabled(haveMore);
             setLibraryStatus(message(error));
         });
@@ -1039,6 +1212,10 @@ public final class MainActivity extends Activity {
         if (immersiveScreen != null) {
             if (immersiveQueuePanel.getVisibility() == View.VISIBLE) closeImmersiveQueue();
             else closeImmersivePlayer();
+        } else if (browsingNetease()) {
+            if (neteasePanel.up()) return;
+            if (api != null) showMusicSource(false);
+            else showLogin("");
         } else if (now != null && parentList != null) restoreLibrary();
         else if (now == null) super.onBackPressed();
     }
@@ -1699,7 +1876,7 @@ public final class MainActivity extends Activity {
         long bytes = MusicApi.audioSize(response);
         if (bytes == 0) bytes = MusicApi.audioSize(entry);
         if (bytes == 0) bytes = track.bytes;
-        if (bytes == 0 && playback != null && playback.source() != null) {
+        if (bytes == 0 && playback != null && playback.source() != null && !playback.source().isNetease()) {
             bytes = AudioCache.get(this).sizeOf(playback.source(), prefs.getString("user", ""), track);
         }
         ScrollView scroller = new ScrollView(this);
@@ -1743,6 +1920,7 @@ public final class MainActivity extends Activity {
     }
 
     private void toggleFavorite(MusicApi source, Track track, Boolean known) {
+        if (source != null && source.isNetease()) return;
         if (source == null || track == null || favoriteWrites.contains(track.id)) return;
         favoriteWrites.add(track.id);
         if (playback != null && playback.current() == track) {
@@ -1784,25 +1962,153 @@ public final class MainActivity extends Activity {
     }
 
     private void showSettings() {
-        int trustedCount = HttpClients.getTrustedCerts(this).count();
-        String certEntry = trustedCount > 0 ? "HTTPS 证书（已信任 " + trustedCount + " 个）" : "HTTPS 证书";
-        CabinTheme.Mode mode = CabinTheme.readMode(prefs);
-        String themeEntry = "界面主题（" + mode.title + "）";
-        String iconEntry = getString(R.string.launcher_icon_setting, getString(
-                usesOutlineLauncher() ? R.string.launcher_icon_outline : R.string.launcher_icon_green));
-        new AlertDialog.Builder(this).setTitle("设置")
-                .setItems(new String[]{"播放设置", "播放缓存", themeEntry, iconEntry, certEntry,
-                        "设备信息", "检查更新", "实体按键测试", "退出登录"}, (dialog, choice) -> {
-                    if (choice == 0) showPlaybackSettings();
-                    else if (choice == 1) showCacheSettings();
-                    else if (choice == 2) showThemePicker();
-                    else if (choice == 3) showLauncherIconPicker();
-                    else if (choice == 4) showTrustedCerts();
-                    else if (choice == 5) showDevice();
-                    else if (choice == 6) checkUpdate();
-                    else if (choice == 7) showKeyDiagnostics();
-                    else logout("");
-                }).show();
+        Dialog dialog = new Dialog(this);
+        LinearLayout content = settingsPanel(dialog, "设置");
+        int trusted = HttpClients.getTrustedCerts(this).count();
+        String icon = getString(usesOutlineLauncher()
+                ? R.string.launcher_icon_outline : R.string.launcher_icon_green);
+
+        LinearLayout appearance = settingsGroup(content, "界面与音源");
+        settingsRow(dialog, appearance, "横屏布局",
+                layoutTitle(prefs.getBoolean(PLAYER_ON_LEFT, false)), this::showLandscapePicker);
+        settingsRow(dialog, appearance, "界面主题", CabinTheme.readMode(prefs).title,
+                this::showThemePicker);
+        settingsRow(dialog, appearance, "浏览音源", browsingNetease() ? "网易云" : "飞牛", () -> {
+            if (api == null) showLogin("");
+            else showMusicSourcePicker();
+        });
+        settingsRow(dialog, appearance, "桌面图标", icon, this::showLauncherIconPicker);
+
+        LinearLayout playbackSettings = settingsGroup(content, "播放");
+        settingsRow(dialog, playbackSettings, "播放设置", "", this::showPlaybackSettings);
+        settingsRow(dialog, playbackSettings, "播放缓存", "", this::showCacheSettings);
+
+        LinearLayout device = settingsGroup(content, "设备与维护");
+        settingsRow(dialog, device, "检查更新", "", this::checkUpdate);
+        settingsRow(dialog, device, "设备信息", "", this::showDevice);
+        settingsRow(dialog, device, "网络信息", "", this::showNetworkDiagnostics);
+        settingsRow(dialog, device, "实体按键测试", "", this::showKeyDiagnostics);
+        settingsRow(dialog, device, "HTTPS 证书", trusted == 0 ? "" : "已信任 " + trusted + " 个",
+                this::showTrustedCerts);
+
+        if (api != null) {
+            LinearLayout account = settingsGroup(content, "账号");
+            settingsRow(dialog, account, "退出飞牛", "", () -> logout(""));
+        }
+        showSettingsDialog(dialog);
+    }
+
+    private LinearLayout settingsPanel(Dialog dialog, String title) {
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = column();
+        panel.setPadding(dp(16), dp(8), dp(16), dp(12));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading = label(title, 22, TEXT);
+        heading.setTypeface(mediumTypeface());
+        header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        Button close = button("关闭", false, dialog::dismiss);
+        close.setBackground(currentTheme.transparentTextButtonSelector(this));
+        header.addView(close);
+        panel.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setClipToPadding(false);
+        LinearLayout content = column();
+        scroll.addView(content);
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        dialog.setContentView(panel);
+        dialog.setCanceledOnTouchOutside(true);
+        return content;
+    }
+
+    private void showSettingsDialog(Dialog dialog) {
+        dialog.show();
+        Window window = dialog.getWindow();
+        window.setBackgroundDrawable(currentTheme.playerPanelBackground(this));
+        View screen = getWindow().getDecorView();
+        window.setLayout(Math.min(dp(540), screen.getWidth() - dp(24)),
+                Math.min(dp(650), screen.getHeight() - dp(24)));
+    }
+
+    private LinearLayout settingsGroup(LinearLayout content, String title) {
+        TextView heading = label(title, 14, MUTED);
+        heading.setPadding(dp(10), dp(10), 0, dp(4));
+        content.addView(heading);
+        LinearLayout group = column();
+        group.setBackground(currentTheme.controlBarBackground(this));
+        content.addView(group);
+        return group;
+    }
+
+    private void settingsRow(Dialog dialog, LinearLayout group, String title, String value, Runnable action) {
+        LinearLayout row = settingsAction(dialog, action);
+        TextView name = label(title, 16, TEXT);
+        row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!value.isEmpty()) {
+            TextView current = label(value, 14, MUTED);
+            current.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            row.addView(current, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        TextView arrow = label("›", 22, MUTED);
+        arrow.setPadding(dp(10), 0, 0, 0);
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(arrow);
+        group.addView(row);
+    }
+
+    private LinearLayout settingsAction(Dialog dialog, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(6), dp(14), dp(6));
+        row.setMinimumHeight(dp(56));
+        row.setFocusable(true);
+        row.setBackground(currentTheme.transparentTextButtonSelector(this));
+        row.setOnClickListener(view -> {
+            dialog.dismiss();
+            action.run();
+        });
+        return row;
+    }
+
+    private String layoutTitle(boolean playerLeft) {
+        return playerLeft ? "左歌词 · 右列表" : "左列表 · 右歌词";
+    }
+
+    private void showLandscapePicker() {
+        Dialog dialog = new Dialog(this);
+        LinearLayout content = settingsPanel(dialog, "横屏布局");
+        LinearLayout options = settingsGroup(content, "选择左右顺序");
+        addLayoutOption(dialog, options, false);
+        addLayoutOption(dialog, options, true);
+        showSettingsDialog(dialog);
+        dialog.getWindow().setLayout(Math.min(dp(540), getWindow().getDecorView().getWidth() - dp(24)),
+                Math.min(dp(286), getWindow().getDecorView().getHeight() - dp(24)));
+    }
+
+    private void addLayoutOption(Dialog dialog, LinearLayout options, boolean playerLeft) {
+        LinearLayout row = settingsAction(dialog, () -> {
+            prefs.edit().putBoolean(PLAYER_ON_LEFT, playerLeft).apply();
+            applyLandscapeOrder();
+        });
+        boolean selected = playerLeft == prefs.getBoolean(PLAYER_ON_LEFT, false);
+        row.setSelected(selected);
+        row.setContentDescription(layoutTitle(playerLeft) + (selected ? "，当前布局" : ""));
+        String[] panes = playerLeft ? new String[]{"歌词", "列表"} : new String[]{"列表", "歌词"};
+        for (String pane : panes) {
+            TextView preview = label(pane, 16, selected ? GREEN : TEXT);
+            preview.setGravity(Gravity.CENTER);
+            preview.setBackground(currentTheme.playerPanelBackground(this));
+            preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams param = new LinearLayout.LayoutParams(0, dp(36), 1);
+            param.setMargins(dp(3), 0, dp(3), 0);
+            row.addView(preview, param);
+        }
+        TextView mark = label(selected ? "✓" : "›", 20, selected ? GREEN : MUTED);
+        mark.setGravity(Gravity.CENTER);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(mark, new LinearLayout.LayoutParams(dp(36), -2));
+        options.addView(row);
     }
 
     private ComponentName launcherComponent(boolean outline) {
@@ -1811,8 +2117,9 @@ public final class MainActivity extends Activity {
     }
 
     private boolean usesOutlineLauncher() {
-        return getPackageManager().getComponentEnabledSetting(launcherComponent(true))
-                == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+        int state = getPackageManager().getComponentEnabledSetting(launcherComponent(true));
+        return state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                || state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
     }
 
     private void showLauncherIconPicker() {
@@ -1920,8 +2227,15 @@ public final class MainActivity extends Activity {
             settingsButton.setBackground(currentTheme.flatCircleButtonSelector());
             setIcon(settingsButton, CabinIcon.Kind.SETTINGS, currentTheme.navUnselectedText);
         }
-        findViewById(R.id.library_nav_tabs).setBackground(currentTheme.libraryNavBackground(this));
-        for (Button tab : libraryTabs) tab.setBackground(currentTheme.libraryTabSelector(this));
+        findViewById(R.id.library_quick_divider).setBackgroundColor(currentTheme.divider);
+        for (int i = 0; i < libraryTabs.size(); i++) {
+            Button tab = libraryTabs.get(i);
+            if (i < 3) {
+                tab.setBackground(currentTheme.libraryTabSelector(this));
+            } else {
+                ((View) tab.getParent()).setBackground(currentTheme.transparentTextButtonSelector(this));
+            }
+        }
         refreshLibraryTabAppearance();
 
         if (back != null) {
@@ -1937,6 +2251,13 @@ public final class MainActivity extends Activity {
         renderLibraryTitle();
         if (status != null) status.setTextColor(MUTED);
         if (networkSpeed != null) networkSpeed.setTextColor(MUTED);
+        Button files = findViewById(R.id.files);
+        files.setBackground(currentTheme.transparentTextButtonSelector(this));
+        files.setTextColor(TEXT);
+        Button cloudSettings = findViewById(R.id.netease_settings);
+        cloudSettings.setBackground(currentTheme.transparentTextButtonSelector(this));
+        cloudSettings.setTextColor(TEXT);
+        if (neteasePanel != null) neteasePanel.applyTheme(currentTheme);
 
         if (list != null) {
             int pos = list.getFirstVisiblePosition();
@@ -2056,6 +2377,66 @@ public final class MainActivity extends Activity {
             });
         }
         builder.show();
+    }
+
+    private void showNetworkDiagnostics() {
+        LinearLayout content = column();
+        content.setPadding(dp(24), dp(8), dp(24), dp(12));
+        TextView ipv4 = networkDiagnosticValue(content, "公网 IPv4");
+        TextView ipv6 = networkDiagnosticValue(content, "公网 IPv6");
+        TextView mobile = networkDiagnosticValue(content, "移动信号");
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("网络信息").setView(content)
+                .setNegativeButton("关闭", null).setPositiveButton("刷新", null).create();
+
+        Runnable refresh = new Runnable() {
+            private Runnable stopSignal = () -> {};
+
+            @Override public void run() {
+                ipv4.setText("查询中…");
+                ipv6.setText("查询中…");
+                mobile.setText("暂无信号数据");
+                stopSignal.run();
+                stopSignal = NetworkDiagnostics.readMobileSignal(MainActivity.this, mobile::setText);
+
+                Button button = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                button.setEnabled(false);
+                int[] pending = {2};
+                Runnable finished = () -> {
+                    if (--pending[0] == 0) button.setEnabled(true);
+                };
+                queryPublicIp(dialog, ipv4, false, finished);
+                queryPublicIp(dialog, ipv6, true, finished);
+                dialog.setOnDismissListener(ignored -> {
+                    stopSignal.run();
+                    networkDiagnosticsDialog = null;
+                });
+            }
+        };
+
+        networkDiagnosticsDialog = dialog;
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> refresh.run());
+        refresh.run();
+    }
+
+    private TextView networkDiagnosticValue(LinearLayout content, String title) {
+        TextView heading = label(title, 14, MUTED);
+        heading.setPadding(0, dp(8), 0, dp(2));
+        content.addView(heading);
+        TextView value = label("", 16, TEXT);
+        value.setTextIsSelectable(true);
+        content.addView(value);
+        return value;
+    }
+
+    private void queryPublicIp(AlertDialog dialog, TextView value, boolean ipv6, Runnable finished) {
+        Result<String> update = address -> {
+            if (!dialog.isShowing()) return;
+            value.setText(address);
+            finished.run();
+        };
+        run(() -> NetworkDiagnostics.publicIp(ipv6), update,
+                error -> update.accept("查询失败或当前网络不可用"));
     }
 
     private void showKeyDiagnostics() {
@@ -2319,6 +2700,7 @@ public final class MainActivity extends Activity {
     }
 
     private void logout(String text) {
+        FilesActivity.clearSession();
         generation++;
         if (playback != null) playback.stopPlayback();
         prefs.edit().remove("token").apply();
@@ -2427,7 +2809,7 @@ public final class MainActivity extends Activity {
     }
 
     private String message(Exception error) {
-        if (error instanceof MusicApi.ApiError) return error.getMessage();
+        if (error instanceof MusicApi.ApiError || error instanceof FnConnect.ConnectError) return error.getMessage();
         if (error instanceof IllegalArgumentException) return "请检查 NAS 地址";
         if (TlsProblem.isTls(error)) return TlsProblem.reason(error);
         if (error instanceof java.io.IOException) return "无法连接 NAS，请检查网络和地址";

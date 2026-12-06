@@ -7,6 +7,7 @@ final class Track {
 
     final String cover;
     final long bytes;
+    final boolean vip;
 
     Track(String id, String title, String artist) {
         this(id, title, artist, "");
@@ -17,10 +18,15 @@ final class Track {
     }
 
     Track(String id, String title, String artist, String cover, long bytes) {
+        this(id, title, artist, cover, bytes, false);
+    }
+
+    Track(String id, String title, String artist, String cover, long bytes, boolean vip) {
         this.id = id;
         this.title = title;
         this.artist = artist;
         this.cover = cover;
         this.bytes = bytes;
+        this.vip = vip;
     }
 }

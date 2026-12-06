@@ -126,7 +126,7 @@ final class AppUpdate {
             if (total > 0 && downloaded != total) {
                 throw new UpdateError("安装包下载不完整，请重试。");
             }
-            verifyApk(context, temp, release.version);
+            verifyApk(context, temp, release);
             if (target.exists()) target.delete();
             if (!temp.renameTo(target)) throw new UpdateError("无法保存校验后的安装包。");
             if (Build.VERSION.SDK_INT < 24) {
@@ -174,28 +174,34 @@ final class AppUpdate {
     }
 
     @SuppressWarnings("deprecation")
-    private static void verifyApk(Context context, File apk, String expectedVersion) throws UpdateError {
+    private static void verifyApk(Context context, File apk, Release release) throws UpdateError {
         PackageManager pm = context.getPackageManager();
         PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNATURES);
         if (archive == null || archive.packageName == null) {
             throw new UpdateError("下载的文件不是有效的 Android 安装包。");
         }
-        if (!context.getPackageName().equals(archive.packageName)) {
+        String expected = context.getPackageName();
+        if (!expected.equals(archive.packageName)) {
             throw new UpdateError("安装包包名不匹配（" + archive.packageName + "）。");
         }
-        if (!expectedVersion.equals(archive.versionName)) {
+        if (!release.version.equals(archive.versionName)) {
             throw new UpdateError("安装包版本与预期不一致（" + archive.versionName + "）。");
         }
         try {
-            PackageInfo installed = pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNATURES);
+            PackageInfo host = pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNATURES);
+            if (!sameSignatures(host.signatures, archive.signatures)) {
+                throw new UpdateError("安装包签名与当前应用不一致，已拒绝安装。");
+            }
+        } catch (PackageManager.NameNotFoundException error) {
+            throw new UpdateError("无法校验应用签名。");
+        }
+        try {
+            PackageInfo installed = pm.getPackageInfo(expected, 0);
             if (archive.versionCode <= installed.versionCode) {
                 throw new UpdateError("安装包内部版本号未高于当前版本。");
             }
-            if (!sameSignatures(installed.signatures, archive.signatures)) {
-                throw new UpdateError("安装包签名与当前应用不一致，已拒绝安装。");
-            }
-        } catch (PackageManager.NameNotFoundException ignored) {
-            // Current package always exists on device.
+        } catch (PackageManager.NameNotFoundException notInstalled) {
+            throw new UpdateError("无法读取当前应用版本。");
         }
     }
 
@@ -229,7 +235,6 @@ final class AppUpdate {
     static final class Release {
         final String version;
         final String apk;
-
         private Release(String version, String apk) {
             this.version = version;
             this.apk = apk;

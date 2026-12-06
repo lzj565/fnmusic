@@ -51,36 +51,33 @@
                 android:layout_height="@dimen/nav_height"
                 android:text="@string/nav_album" />
 
-            <Button
-                android:id="@+id/tab_playlist"
-                style="@style/CabinNav"
-                android:layout_width="wrap_content"
-                android:layout_height="@dimen/nav_height"
-                android:text="@string/nav_playlist" />
-
-            <Button
-                android:id="@+id/tab_favorites"
-                style="@style/CabinNav"
-                android:layout_width="wrap_content"
-                android:layout_height="@dimen/nav_height"
-                android:text="@string/nav_favorites" />
-
-            <Button
-                android:id="@+id/tab_recent"
-                style="@style/CabinNav"
-                android:layout_width="wrap_content"
-                android:layout_height="@dimen/nav_height"
-                android:text="@string/nav_recent" />
         </LinearLayout>
     </HorizontalScrollView>
 
     <Button
-        android:id="@+id/roam"
+        android:id="@+id/netease_settings"
         style="@style/CabinNav"
         android:layout_width="wrap_content"
         android:layout_height="@dimen/nav_height"
-        android:layout_marginEnd="@dimen/space_xs"
-        android:text="@string/nav_roam" />
+        android:text="网易云设置"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/files"
+        style="@style/CabinNav"
+        android:layout_width="wrap_content"
+        android:layout_height="@dimen/nav_height"
+        android:text="@string/nav_files" />
+
+    <TextView
+        android:id="@+id/network_speed"
+        style="@style/CabinSecondary"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="@dimen/space_sm"
+        android:singleLine="true"
+        android:text="@string/network_speed_pending"
+        android:textSize="@dimen/size_secondary" />
 
     <ImageButton
         android:id="@+id/theme_toggle"

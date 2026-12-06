@@ -126,6 +126,11 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
     private AudioManager audio;
     private MediaPlayer player;
     private MusicApi api;
+    private final ExecutorService streamNetwork = Executors.newSingleThreadExecutor();
+    private volatile NeteaseApi.Cancellation streamRequest;
+    private boolean automaticTrack;
+    private boolean retriedCloudStream;
+    private int unavailableTracks;
     private int index = -1;
     private int cachedDuration;
     private volatile PlaybackMode cachedMode = PlaybackMode.SEQUENTIAL;
@@ -200,6 +205,8 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
     private void playNow(MusicApi source, String playlistId, List<Track> tracks, int selected,
             int nextPage, boolean hasMore) {
         if (api == null || !api.base.equals(source.base)) relayPreferred = false;
+        automaticTrack = false;
+        unavailableTracks = 0;
         api = source;
         playlist = playlistId;
         page = nextPage;
@@ -260,7 +267,7 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
     private boolean autoNextEnabled() { return cachedAutoNext; }
 
     private void maybePreloadAudio(int remaining, int duration) {
-        if (preloadAttempted || duration <= 0 || remaining <= 0 || remaining > AUDIO_PRELOAD_WINDOW_MS
+        if (api == null || api.isNetease() || preloadAttempted || duration <= 0 || remaining <= 0 || remaining > AUDIO_PRELOAD_WINDOW_MS
                 || rebuffering || awaitingNext || focusSuspended || ducked
                 || mode() == PlaybackMode.REPEAT_ONE || !autoNextEnabled() || !cache.enabled()) return;
         int target = shuffled() ? shuffle.previewNext(queue) : index + 1;
@@ -284,6 +291,8 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
     // direction 0 is natural completion; +/-1 are explicit previous/next commands.
     private void navigate(int direction) {
         if (currentNow() == null) return;
+        automaticTrack = direction == 0;
+        if (!automaticTrack) unavailableTracks = 0;
         if (shuffled()) {
             if (direction < 0) {
                 cancelAudioPreload();
@@ -414,9 +423,10 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
 
     private Track currentNow() { return index >= 0 && index < queue.size() ? queue.get(index) : null; }
     private boolean playingNow() { return prepared && player != null && player.isPlaying(); }
-    boolean loading() { return awaitingNext || restoringPosition || seekResume != null || player != null && !prepared; }
+    boolean loading() { return streamRequest != null || awaitingNext || restoringPosition || seekResume != null || player != null && !prepared; }
     private String playbackStatusNow() {
         if (awaitingNext) return "正在加载曲目…";
+        if (streamRequest != null) return "正在连接音频…";
         if (rebuffering || restoringPosition || seekResume != null) return "正在缓冲…";
         if (player != null && !prepared) return localSource ? "正在准备播放…" : "正在连接音频…";
         return "";
@@ -514,6 +524,7 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
     }
 
     private void open(int target) {
+        retriedCloudStream = false;
         open(target, 0, true);
     }
 
@@ -547,8 +558,42 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
             });
         };
         ui.postDelayed(openTimeout, 15000);
+        releasePlayer(false);
+        if (source instanceof NeteaseSource) {
+            resolveCloudStream((NeteaseSource) source, track, attempt);
+        } else {
+            prepareStream(source, track, attempt, allowCache, null);
+        }
+    }
+
+    private void resolveCloudStream(NeteaseSource source, Track track, int attempt) {
+        NeteaseApi.Cancellation request = new NeteaseApi.Cancellation();
+        streamRequest = request;
+        notificationChanged();
+        streamNetwork.execute(() -> {
+            try {
+                String path = source.resolveStream(track.id, track.vip, request);
+                worker.post(() -> {
+                    if (destroyed || openId != attempt || timedOutOpen == attempt) return;
+                    streamRequest = null;
+                    prepareStream(source, track, attempt, false, path);
+                });
+            } catch (Exception e) {
+                worker.post(() -> {
+                    if (destroyed || openId != attempt || timedOutOpen == attempt) return;
+                    streamRequest = null;
+                    boolean blockedVip = track.vip && e instanceof NeteaseApi.Failure
+                            && ((NeteaseApi.Failure) e).status == 422;
+                    cloudFailure(e instanceof NeteaseApi.Failure ? e.getMessage() : "无法连接网易云音频",
+                            blockedVip);
+                });
+            }
+        });
+    }
+
+    private void prepareStream(MusicApi source, Track track, int attempt, boolean allowCache,
+                               String resolvedPath) {
         try {
-            releasePlayer(false);
             if (timedOutOpen == attempt || destroyed) {
                 fail("打开音频超时，请重试");
                 return;
@@ -560,15 +605,15 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
             Map<String, String> headers = new HashMap<>();
             headers.put("Cookie", api.cookie());
             headers.put("android-allow-cross-domain-redirect", "0");
-            java.io.File file = allowCache ? cache.acquire(api, account(), track) : null;
+            java.io.File file = allowCache && !source.isNetease() ? cache.acquire(api, account(), track) : null;
             localSource = file != null;
             if (localSource) {
                 try (java.io.FileInputStream input = new java.io.FileInputStream(file)) {
                     next.setDataSource(input.getFD());
                 }
             } else {
-                String path = "/track/stream?guid=" + MusicApi.encode(track.id);
-                boolean forceRelay = Build.VERSION.SDK_INT < 21 || HttpClients.getTrustedCerts(this).count() > 0;
+                String path = resolvedPath == null ? source.streamPath(track.id) : resolvedPath;
+                boolean forceRelay = source.isNetease() || Build.VERSION.SDK_INT < 21 || HttpClients.getTrustedCerts(this).count() > 0;
                 if ((relayPreferred || forceRelay) && source.base.startsWith("https://")) {
                     relayPreferred = true;
                     if (relay == null) relay = new HttpsAudioRelay();
@@ -586,6 +631,7 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
                 if (mp != player || timedOutOpen == attempt) return;
                 cancelOpenTimeout();
                 prepared = true;
+                unavailableTracks = 0;
                 cachedDuration = Math.max(0, mp.getDuration());
                 mp.setLooping(mode() == PlaybackMode.REPEAT_ONE);
                 readyAt = SystemClock.elapsedRealtime();
@@ -634,7 +680,12 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
             });
             next.setOnErrorListener((mp, what, extra) -> {
                 if (mp == player) {
-                    if (localSource) {
+                    if (source.isNetease()) {
+                        if (!retriedCloudStream) {
+                            retriedCloudStream = true;
+                            open(index, checkpoint, false);
+                        } else cloudFailure("网易云音频连接失败，请重试");
+                    } else if (localSource) {
                         cache.discardPlayingFile();
                         open(index, checkpoint, false);
                     }
@@ -650,7 +701,10 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
             next.prepareAsync();
             notificationChanged();
         } catch (Exception e) {
-            if (localSource) {
+            if (source.isNetease()) {
+                String reason = e instanceof NeteaseApi.Failure ? e.getMessage() : "无法连接网易云音频";
+                cloudFailure(reason);
+            } else if (localSource) {
                 cache.discardPlayingFile();
                 open(index, checkpoint, false);
             }
@@ -658,6 +712,20 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
                 relayPreferred = true;
                 open(index, checkpoint, false);
             } else fail(source.base.startsWith("https://") ? "无法打开 HTTPS 音频流" : "无法打开音频流");
+        }
+    }
+
+    private void cloudFailure(String reason) {
+        cloudFailure(reason, false);
+    }
+
+    private void cloudFailure(String reason, boolean blockedVip) {
+        if (wanted && (automaticTrack || blockedVip) && (blockedVip || mode() != PlaybackMode.REPEAT_ONE) && ++unavailableTracks < 4
+                && (index + 1 < queue.size() || more || shuffled() && queue.size() > 1)) {
+            int attempt = openId;
+            worker.post(() -> { if (openId == attempt && wanted) advance(); });
+        } else {
+            fail(reason);
         }
     }
 
@@ -682,6 +750,9 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
             wanted = false;
             resumeOnGain = false;
             abandonFocus();
+            notificationChanged();
+        } else if (streamRequest != null) {
+            wanted = !wanted;
             notificationChanged();
         } else if (loading()) { wanted = true; if (restoringPosition) pausedForSeek = true; return; } else if (prepared) {
             wanted = true;
@@ -745,11 +816,11 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
         player.start();
         MusicApi sourceSnapshot = api;
         Track trackSnapshot = currentNow();
-        if (!destroyed && sourceSnapshot != null && trackSnapshot != null && trackSnapshot != lastRecordedTrack) {
+        if (!destroyed && sourceSnapshot != null && trackSnapshot != null && !sourceSnapshot.isNetease() && trackSnapshot != lastRecordedTrack) {
             lastRecordedTrack = trackSnapshot;
             RecentTracks.recordAsync(this, sourceSnapshot, trackSnapshot);
         }
-        if (localSource) return;
+        if (localSource || sourceSnapshot == null || sourceSnapshot.isNetease()) return;
         MediaPlayer started = player;
         long revision = cache.revision();
         if (deferredCache != null) worker.removeCallbacks(deferredCache);
@@ -988,6 +1059,10 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
     }
 
     private void releasePlayer(boolean cancelTimeout) {
+        if (streamRequest != null) {
+            streamRequest.cancel();
+            streamRequest = null;
+        }
         if (cancelTimeout) {
             openId++;
             cancelOpenTimeout();
@@ -1025,6 +1100,7 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
         worker.post(() -> {
             queueVersion++;
             releasePlayer();
+            streamNetwork.shutdownNow();
             if (relay != null) {
                 relay.close();
                 relay = null;
