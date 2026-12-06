@@ -10,8 +10,8 @@ android {
         applicationId 'com.fnmusic.car'
         minSdk 19
         targetSdk 28
-        versionCode 15
-        versionName '0.4.7'
+        versionCode 16
+        versionName '0.4.8'
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
         }
