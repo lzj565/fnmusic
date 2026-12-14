@@ -20,11 +20,13 @@
     <dimen name="player_cover_size">96dp</dimen>
     <dimen name="player_vertical_padding">16dp</dimen>
     <dimen name="control_bar_height">68dp</dimen>
-    <dimen name="primary_height">58dp</dimen>
+    <dimen name="primary_height">60dp</dimen>
     <dimen name="icon">24dp</dimen>
     <dimen name="nav_icon">18dp</dimen>
-    <dimen name="thumb">12dp</dimen>
+    <dimen name="thumb">16dp</dimen>
     <dimen name="progress_track">4dp</dimen>
+    <!-- Keep a 48dp touch target with a 16dp drawing area on Android 4.4. -->
+    <dimen name="seek_vertical_padding">16dp</dimen>
     <dimen name="size_title">22sp</dimen>
     <dimen name="size_nav">15sp</dimen>
     <dimen name="size_song">17sp</dimen>
@@ -34,6 +36,6 @@
     <dimen name="size_lyric">23sp</dimen>
     <dimen name="size_neighbor">17sp</dimen>
     <dimen name="size_lyric_distant">15sp</dimen>
-    <dimen name="size_time">13sp</dimen>
+    <dimen name="size_time">14sp</dimen>
     <dimen name="size_button">15sp</dimen>
 </resources>

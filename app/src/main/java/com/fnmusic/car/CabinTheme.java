@@ -320,12 +320,8 @@ enum CabinTheme {
         return solid(componentBackground, radius);
     }
 
-    Drawable progressDrawable(Context context) {
-        Resources res = context.getResources();
-        int trackHeight = res.getDimensionPixelSize(R.dimen.progress_track);
-        int seekHeight = res.getDimensionPixelSize(R.dimen.touch);
-        int inset = Math.max(0, (seekHeight - trackHeight) / 2);
-        float radius = trackHeight;
+    Drawable progressDrawable(int thickness) {
+        float radius = thickness / 2f;
 
         GradientDrawable track = new GradientDrawable();
         track.setColor(progressTrack);
@@ -336,16 +332,20 @@ enum CabinTheme {
         fill.setCornerRadius(radius);
 
         ClipDrawable clip = new ClipDrawable(fill, Gravity.LEFT, ClipDrawable.HORIZONTAL);
-        LayerDrawable layer = new LayerDrawable(new Drawable[]{track, clip});
+        LayerDrawable layer = new LayerDrawable(new Drawable[]{track, clip}) {
+            @Override protected void onBoundsChange(android.graphics.Rect bounds) {
+                // Keep the visible rail centered inside the larger native SeekBar bounds.
+                int height = Math.min(thickness, bounds.height());
+                int top = bounds.top + (bounds.height() - height) / 2;
+                super.onBoundsChange(new android.graphics.Rect(bounds.left, top, bounds.right, top + height));
+            }
+        };
         layer.setId(0, android.R.id.background);
         layer.setId(1, android.R.id.progress);
-        layer.setLayerInset(0, 0, inset, 0, inset);
-        layer.setLayerInset(1, 0, inset, 0, inset);
         return layer;
     }
 
-    Drawable thumbDrawable(Context context) {
-        int size = context.getResources().getDimensionPixelSize(R.dimen.thumb);
+    Drawable thumbDrawable(int size) {
         GradientDrawable thumb = new GradientDrawable();
         thumb.setShape(GradientDrawable.OVAL);
         thumb.setSize(size, size);

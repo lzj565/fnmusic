@@ -74,25 +74,12 @@
             </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout
+        <ImageButton
+            android:id="@+id/details"
+            style="@style/CabinIconButton"
             android:layout_width="@dimen/touch"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <ImageButton
-                android:id="@+id/favorite"
-                style="@style/CabinIconButton"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/touch"
-                android:contentDescription="@string/action_favorite" />
-
-            <ImageButton
-                android:id="@+id/details"
-                style="@style/CabinIconButton"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/touch"
-                android:contentDescription="@string/action_details" />
-        </LinearLayout>
+            android:layout_height="@dimen/touch"
+            android:contentDescription="@string/action_details" />
     </LinearLayout>
 
     <FrameLayout
@@ -142,75 +129,76 @@
         </LinearLayout>
     </FrameLayout>
 
-    <FrameLayout
+    <LinearLayout
+        android:id="@+id/timeline"
         android:layout_width="match_parent"
         android:layout_height="@dimen/touch"
-        android:layout_marginBottom="6dp">
+        android:layout_marginBottom="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <SeekBar
+        <TextView
+            android:id="@+id/elapsed"
+            style="@style/CabinSecondary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/space_xs"
+            android:fontFamily="monospace"
+            android:singleLine="true"
+            android:text="@string/chart_zero"
+            android:textSize="@dimen/size_time" />
+
+        <com.fnmusic.car.PlaybackSeekBar
             android:id="@+id/seek"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:minHeight="@dimen/touch"
-            android:maxHeight="@dimen/touch"
+            android:layout_weight="1"
+            android:minHeight="@dimen/progress_track"
+            android:maxHeight="5dp"
             android:progressDrawable="@drawable/progress_player"
             android:thumb="@drawable/thumb_player"
-            android:thumbOffset="6dp"
-            android:paddingLeft="6dp"
-            android:paddingRight="6dp" />
+            android:thumbOffset="8dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:paddingTop="@dimen/seek_vertical_padding"
+            android:paddingBottom="@dimen/seek_vertical_padding" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <TextView
+            android:id="@+id/duration"
+            style="@style/CabinSecondary"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:orientation="horizontal"
-            android:paddingLeft="6dp"
-            android:paddingRight="6dp">
+            android:layout_marginStart="@dimen/space_xs"
+            android:fontFamily="monospace"
+            android:singleLine="true"
+            android:text="@string/chart_zero"
+            android:textSize="@dimen/size_time" />
+    </LinearLayout>
 
-            <TextView
-                android:id="@+id/elapsed"
-                style="@style/CabinSecondary"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:includeFontPadding="false"
-                android:text="@string/chart_zero"
-                android:textSize="@dimen/size_time" />
-
-            <TextView
-                android:id="@+id/duration"
-                style="@style/CabinSecondary"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:text="@string/chart_zero"
-                android:textSize="@dimen/size_time" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <LinearLayout
+    <com.fnmusic.car.TransportBar
         android:id="@+id/control_bar"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/control_bar_height"
-        android:orientation="horizontal"
-        android:gravity="center"
-        android:paddingLeft="0dp"
-        android:paddingRight="0dp">
+        android:layout_height="@dimen/control_bar_height">
+
+        <ImageButton
+            android:id="@+id/favorite"
+            style="@style/CabinIconButton"
+            android:layout_width="@dimen/touch"
+            android:layout_height="@dimen/touch"
+            android:contentDescription="@string/action_favorite" />
 
         <ImageButton
             android:id="@+id/mode"
             style="@style/CabinIconButton"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
+            android:layout_width="@dimen/touch"
+            android:layout_height="@dimen/touch"
             android:contentDescription="@string/action_mode" />
 
         <ImageButton
             android:id="@+id/previous"
             style="@style/CabinIconButton"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
+            android:layout_width="@dimen/touch"
+            android:layout_height="@dimen/touch"
             android:contentDescription="@string/action_previous" />
 
         <ImageButton
@@ -223,17 +211,15 @@
         <ImageButton
             android:id="@+id/next"
             style="@style/CabinIconButton"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
+            android:layout_width="@dimen/touch"
+            android:layout_height="@dimen/touch"
             android:contentDescription="@string/action_next" />
 
         <ImageButton
             android:id="@+id/queue"
             style="@style/CabinIconButton"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
+            android:layout_width="@dimen/touch"
+            android:layout_height="@dimen/touch"
             android:contentDescription="@string/action_queue" />
-    </LinearLayout>
+    </com.fnmusic.car.TransportBar>
 </LinearLayout>

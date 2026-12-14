@@ -52,7 +52,6 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
     private int pendingSeek = -1;
     private HttpsAudioRelay relay;
     private boolean usingRelay;
-    private boolean relayPreferred;
     private boolean pausedForSeek;
 
     static final class State {
@@ -117,6 +116,11 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
     private int pendingDirection;
     private Runnable pageTimeout;
     private int queueVersion;
+    // Unlike queueVersion (pending page requests), this also tracks additions and selection.
+    private volatile long queueRevision;
+
+    long queueRevision() { return queueRevision; }
+
     private int checkpoint;
     private int resumePosition;
     private int resumeSample;
@@ -204,7 +208,6 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
 
     private void playNow(MusicApi source, String playlistId, List<Track> tracks, int selected,
             int nextPage, boolean hasMore) {
-        if (api == null || !api.base.equals(source.base)) relayPreferred = false;
         automaticTrack = false;
         unavailableTracks = 0;
         api = source;
@@ -233,6 +236,10 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
 
     private void addPage(MusicApi.TrackPage result) {
         queue.addAll(result.tracks);
+        if (!result.tracks.isEmpty()) {
+            queueRevision++;
+            if (stateListener != null) ui.post(deliverState);
+        }
         page++;
         more = result.more;
         if (awaitingNext) navigate(pendingDirection);
@@ -538,6 +545,7 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
         preloadAttempted = false;
         error = "";
         index = target;
+        queueRevision++;
         wanted = true;
         resumeOnGain = false;
         Track track = currentNow();
@@ -613,11 +621,10 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
                 }
             } else {
                 String path = resolvedPath == null ? source.streamPath(track.id) : resolvedPath;
-                boolean forceRelay = source.isNetease() || Build.VERSION.SDK_INT < 21 || HttpClients.getTrustedCerts(this).count() > 0;
-                if ((relayPreferred || forceRelay) && source.base.startsWith("https://")) {
-                    relayPreferred = true;
+                if (source.base.startsWith("https://")) {
                     if (relay == null) relay = new HttpsAudioRelay();
-                    String relayUrl = relay.mount(source, path);
+                    StreamCache.Factory writer = source.isNetease() ? null : cache.streamFactory(source, account(), track);
+                    String relayUrl = relay.mount(source, path, writer);
                     usingRelay = true;
                     next.setDataSource(this, Uri.parse(relayUrl));
                 } else next.setDataSource(this, Uri.parse(source.url(path)), headers);
@@ -689,11 +696,7 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
                         cache.discardPlayingFile();
                         open(index, checkpoint, false);
                     }
-                    else if (!usingRelay && source.base.startsWith("https://")) {
-                        relayPreferred = true;
-                        open(index, checkpoint, false);
-                    } else if (source.base.startsWith("https://"))
-                        fail("HTTPS 音频流失败，请检查证书、网络和 NAS 音频响应");
+                    else if (usingRelay) fail(audioFailure("音频解码或播放失败（" + what + "/" + extra + "）"));
                     else fail("播放失败（" + what + "/" + extra + "）");
                 }
                 return true;
@@ -708,11 +711,13 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
                 cache.discardPlayingFile();
                 open(index, checkpoint, false);
             }
-            else if (!usingRelay && !relayPreferred && source.base.startsWith("https://")) {
-                relayPreferred = true;
-                open(index, checkpoint, false);
-            } else fail(source.base.startsWith("https://") ? "无法打开 HTTPS 音频流" : "无法打开音频流");
+            else fail(usingRelay ? audioFailure("无法打开 HTTPS 音频流") : "无法打开音频流");
         }
+    }
+
+    private String audioFailure(String fallback) {
+        String reason = relay == null ? "" : relay.error();
+        return reason.isEmpty() ? fallback : reason;
     }
 
     private void cloudFailure(String reason) {
@@ -820,7 +825,8 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
             lastRecordedTrack = trackSnapshot;
             RecentTracks.recordAsync(this, sourceSnapshot, trackSnapshot);
         }
-        if (localSource || sourceSnapshot == null || sourceSnapshot.isNetease()) return;
+        // HTTPS audio is cached from the relay. Only legacy HTTP needs a separate download.
+        if (usingRelay || localSource || sourceSnapshot == null || sourceSnapshot.isNetease()) return;
         MediaPlayer started = player;
         long revision = cache.revision();
         if (deferredCache != null) worker.removeCallbacks(deferredCache);
@@ -1019,6 +1025,7 @@ public final class PlaybackService extends Service implements AudioManager.OnAud
         checkpoint = 0;
         index = -1;
         queue.clear();
+        queueRevision++;
         api = null;
         error = "";
         releasePlayer();

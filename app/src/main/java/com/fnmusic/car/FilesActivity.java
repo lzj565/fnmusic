@@ -222,6 +222,7 @@ public final class FilesActivity extends Activity {
                     return !sameNas(HttpUrl.parse(url));
                 }
 
+                @android.annotation.TargetApi(24)
                 @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     return request.isForMainFrame() && !sameNas(HttpUrl.parse(request.getUrl().toString()));
                 }
@@ -299,7 +300,7 @@ public final class FilesActivity extends Activity {
             else new AlertDialog.Builder(this).setTitle("本地文件夹")
                     .setItems(new String[]{"打开已授权文件夹", "选择其他文件夹"},
                             (dialog, which) -> {
-                                if (which == 0) openTree(Uri.parse(saved));
+                                if (which == 0) openTree(Uri.parse(saved), 0);
                                 else chooseFolder();
                             }).show();
         } else {
@@ -355,6 +356,7 @@ public final class FilesActivity extends Activity {
     }
 
     private void chooseFolder() {
+        if (Build.VERSION.SDK_INT < 21) return;
         try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER); }
         catch (android.content.ActivityNotFoundException error) {
             location.setText("此系统没有可用的文件夹选择器");
@@ -363,23 +365,43 @@ public final class FilesActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK_FOLDER || result != RESULT_OK || data == null || data.getData() == null) return;
+        if (Build.VERSION.SDK_INT < 21 || request != PICK_FOLDER || result != RESULT_OK
+                || data == null || data.getData() == null) return;
         Uri chosen = data.getData();
-        int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        try {
-            getContentResolver().takePersistableUriPermission(chosen, flags);
-            getPreferences(MODE_PRIVATE).edit().putString("tree", chosen.toString()).apply();
-            openTree(chosen);
-        } catch (SecurityException error) {
-            location.setText("无法获得此文件夹的访问权限");
+        if ((data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+            location.setText("无法获得此文件夹的读取权限");
+            return;
         }
+        int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        if ((data.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+            flags |= Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        }
+        openTree(chosen, flags);
     }
 
-    private void openTree(Uri chosen) {
+    private void openTree(Uri chosen, int grantFlags) {
+        if (Build.VERSION.SDK_INT < 21) return;
+        String id;
+        Uri document;
+        try {
+            id = DocumentsContract.getTreeDocumentId(chosen);
+            document = DocumentsContract.buildDocumentUriUsingTree(chosen, id);
+        } catch (IllegalArgumentException invalid) {
+            location.setText("文件夹地址无效，请重新选择");
+            return;
+        }
+        if (grantFlags != 0) {
+            try {
+                getContentResolver().takePersistableUriPermission(chosen, grantFlags);
+                getPreferences(MODE_PRIVATE).edit().putString("tree", chosen.toString()).apply();
+            } catch (SecurityException denied) {
+                location.setText("无法获得此文件夹的访问权限");
+                return;
+            }
+        }
         resetBrowser(false);
         tree = chosen;
-        open(new Entry(DocumentsContract.getTreeDocumentId(chosen), true, 0, 0, null,
-                DocumentsContract.buildDocumentUriUsingTree(chosen, DocumentsContract.getTreeDocumentId(chosen))));
+        open(new Entry(id, true, 0, 0, null, document));
     }
 
     private boolean up() {
@@ -466,6 +488,7 @@ public final class FilesActivity extends Activity {
             }
             return result;
         }
+        if (Build.VERSION.SDK_INT < 21) throw new IOException("当前系统不支持访问授权文件夹");
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(grant, DocumentsContract.getDocumentId(target.uri));
         String[] columns = {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
                 Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED};
@@ -560,6 +583,7 @@ public final class FilesActivity extends Activity {
             if (entry != null && value.equals(entry.name)) return;
             mutate(current, () -> {
                 if (current.file == null) {
+                    if (Build.VERSION.SDK_INT < 21) throw new IOException("当前系统不支持修改授权文件夹");
                     Uri changed = entry == null ? DocumentsContract.createDocument(getContentResolver(),
                             current.uri, Document.MIME_TYPE_DIR, value)
                             : DocumentsContract.renameDocument(getContentResolver(), entry.uri, value);

@@ -47,4 +47,6 @@
     <string name="music_widget_name">飞牛音乐</string>
     <string name="music_widget_idle">点按打开播放器</string>
     <string name="nav_files">文件</string>
+    <string name="queue_count">播放队列 · %1$d 首</string>
+    <string name="queue_paused">已暂停</string>
 </resources>

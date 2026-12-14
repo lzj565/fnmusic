@@ -7,6 +7,10 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.nio.file.Files;
+import java.util.concurrent.*;
+import okhttp3.mockwebserver.SocketPolicy;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -344,6 +348,209 @@ public class HttpClientsAndRelayTest {
             } finally {
                 relay.close();
             }
+        }
+    }
+
+    private MusicApi nas(MockWebServer server) throws Exception {
+        TrustedCerts certs = new TrustedCerts(new TrustedCertsTest.MemoryStore());
+        HttpClients.initForTest(certs, Collections.singletonList(
+                new ByteArrayInputStream(CERT_B_PEM.getBytes(StandardCharsets.US_ASCII))));
+        server.useHttps(serverSocketFactory(CERT_B_PEM, KEY_B_PEM), false);
+        server.start();
+        return new MusicApi("https://127.0.0.1:" + server.getPort(), "tok");
+    }
+
+    private static HttpURLConnection stream(String url) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setReadTimeout(5000);
+        return connection;
+    }
+
+    @Test public void firstPageAndProgressiveAudioReuseOneTlsConnectionAndCacheOneGet() throws Exception {
+        File dir = Files.createTempDirectory("audio-copy").toFile();
+        ExecutorService disk = Executors.newSingleThreadExecutor();
+        CompletableFuture<String> saved = new CompletableFuture<>();
+        try (MockWebServer server = new MockWebServer()) {
+            MusicApi api = nas(server);
+            server.enqueue(new MockResponse().setBody("{\"code\":0,\"data\":{\"list\":[]}}"));
+            server.enqueue(new MockResponse().setBody("0123456789").setHeader("Content-Type", "audio/flac")
+                    .setResponseCode(206).setHeader("Content-Range", "bytes 0-9/10")
+                    .throttleBody(5, 600, TimeUnit.MILLISECONDS));
+            assertTrue(api.tracks("", 1, false).tracks.isEmpty());
+            HttpsAudioRelay relay = new HttpsAudioRelay();
+            try {
+                String url = relay.mount(api, api.streamPath("1"), length ->
+                        new StreamCache(disk, dir, length, file -> saved.complete(
+                                new String(Files.readAllBytes(file.toPath()), StandardCharsets.US_ASCII))));
+                HttpURLConnection c = stream(url);
+                c.setRequestProperty("Range", "bytes=0-");
+                try (InputStream input = c.getInputStream()) {
+                    assertEquals('0', input.read());
+                    assertFalse(saved.isDone());
+                    assertEquals("123456789", readText(input));
+                }
+                assertEquals("0123456789", saved.get(3, TimeUnit.SECONDS));
+                assertEquals(2, server.getRequestCount());
+                assertTrue(server.takeRequest().getPath().contains("/track/list?"));
+                assertEquals(1, server.takeRequest().getSequenceNumber());
+            } finally { relay.close(); }
+        } finally {
+            disk.shutdown();
+            assertTrue(disk.awaitTermination(3, TimeUnit.SECONDS));
+            assertTrue(dir.delete());
+        }
+    }
+
+    @Test public void interruptedAudioResumesOnlyMatchingBytesAndStrongValidator() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            MusicApi api = nas(server);
+            HttpsAudioRelay relay = new HttpsAudioRelay();
+            try {
+                for (String tag : new String[]{"\"v1\"", "\"changed\""}) {
+                    server.enqueue(new MockResponse().setBody("0123456789").setHeader("ETag", "\"v1\"")
+                            .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY));
+                    server.enqueue(new MockResponse().setResponseCode(206).setBody("56789")
+                            .setHeader("Content-Range", "bytes 5-9/10").setHeader("ETag", tag));
+                    String value = readText(stream(relay.mount(api, api.streamPath("1"))).getInputStream());
+                    assertEquals(tag.equals("\"v1\"") ? "0123456789" : "01234", value);
+                    assertEquals(null, server.takeRequest().getHeader("Range"));
+                    RecordedRequest retry = server.takeRequest(2, TimeUnit.SECONDS);
+                    assertNotNull(retry);
+                    assertEquals("bytes=5-9", retry.getHeader("Range"));
+                    assertEquals("\"v1\"", retry.getHeader("If-Range"));
+                }
+            } finally { relay.close(); }
+        }
+    }
+
+    @Test public void retryIsBoundedAndNeverReplaysUnauthorizedAudio() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            MusicApi api = nas(server);
+            HttpsAudioRelay relay = new HttpsAudioRelay();
+            try {
+                server.enqueue(new MockResponse().setResponseCode(502));
+                server.enqueue(new MockResponse().setResponseCode(503));
+                server.enqueue(new MockResponse().setResponseCode(401));
+                server.enqueue(new MockResponse().setBody("ok"));
+                assertEquals(502, stream(relay.mount(api, api.streamPath("1"))).getResponseCode());
+                assertEquals(2, server.getRequestCount());
+                assertTrue(relay.error().contains("503"));
+                assertEquals(502, stream(relay.mount(api, api.streamPath("2"))).getResponseCode());
+                assertTrue(relay.error().contains("会话"));
+                assertEquals(3, server.getRequestCount());
+                assertEquals("ok", readText(stream(relay.mount(api, api.streamPath("3"))).getInputStream()));
+                assertEquals("", relay.error());
+            } finally { relay.close(); }
+        }
+    }
+
+    @Test public void partialAudioNeverStartsCacheAndCacheFailureDoesNotBreakPlayback() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            MusicApi api = nas(server);
+            HttpsAudioRelay relay = new HttpsAudioRelay();
+            ExecutorService disk = Executors.newSingleThreadExecutor();
+            File dir = Files.createTempDirectory("cache-full").toFile();
+            java.util.concurrent.atomic.AtomicInteger writes = new java.util.concurrent.atomic.AtomicInteger();
+            try {
+                StreamCache.Factory factory = length -> {
+                    writes.incrementAndGet();
+                    return new StreamCache(disk, dir, length, file -> { throw new java.io.IOException("disk full"); });
+                };
+                server.enqueue(new MockResponse().setResponseCode(206).setHeader("Content-Type", "audio/mpeg")
+                        .setHeader("Content-Range", "bytes 4-9/10").setBody("456789"));
+                server.enqueue(new MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("0123456789"));
+                String url = relay.mount(api, api.streamPath("1"), factory);
+                HttpURLConnection c = stream(url);
+                c.setRequestProperty("Range", "bytes=4-");
+                assertEquals("456789", readText(c.getInputStream()));
+                assertEquals(0, writes.get());
+                assertEquals("0123456789", readText(stream(url).getInputStream()));
+                assertEquals(1, writes.get());
+            } finally {
+                relay.close();
+                disk.shutdown();
+                assertTrue(disk.awaitTermination(3, TimeUnit.SECONDS));
+                assertTrue(dir.delete());
+            }
+        }
+    }
+
+    @Test public void switchingTracksCancelsOldStreamWithoutSavingOrRetryingIt() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            MusicApi api = nas(server);
+            HttpsAudioRelay relay = new HttpsAudioRelay();
+            ExecutorService disk = Executors.newSingleThreadExecutor();
+            File dir = Files.createTempDirectory("cache-switch").toFile();
+            CompletableFuture<Boolean> committed = new CompletableFuture<>();
+            try {
+                server.enqueue(new MockResponse().setHeader("Content-Type", "audio/mpeg")
+                        .setHeader("ETag", "\"old\"").setBody("0123456789")
+                        .throttleBody(5, 700, TimeUnit.MILLISECONDS));
+                server.enqueue(new MockResponse().setBody("next"));
+                String old = relay.mount(api, api.streamPath("1"), length ->
+                        new StreamCache(disk, dir, length, file -> committed.complete(true)));
+                try (InputStream input = stream(old).getInputStream()) {
+                    assertEquals('0', input.read());
+                    String next = relay.mount(api, api.streamPath("2"));
+                    assertEquals("next", readText(stream(next).getInputStream()));
+                    assertEquals(404, stream(old).getResponseCode());
+                }
+                assertEquals(2, server.getRequestCount());
+                assertEquals("", relay.error());
+            } finally {
+                relay.close();
+                disk.shutdown();
+                assertTrue(disk.awaitTermination(3, TimeUnit.SECONDS));
+                assertFalse(committed.isDone());
+                assertTrue(dir.delete());
+            }
+        }
+    }
+
+    @Test public void unvalidatedBreakAndWrongSeekOffsetAreNeverSpliced() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            MusicApi api = nas(server);
+            HttpsAudioRelay relay = new HttpsAudioRelay();
+            try {
+                server.enqueue(new MockResponse().setBody("0123456789").setHeader("ETag", "W/\"v1\"")
+                        .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY));
+                server.enqueue(new MockResponse().setResponseCode(206)
+                        .setHeader("Content-Range", "bytes 1-3/10").setBody("123"));
+                assertEquals("01234", readText(stream(relay.mount(api, api.streamPath("1"))).getInputStream()));
+                assertEquals(1, server.getRequestCount());
+                HttpURLConnection seek = stream(relay.mount(api, api.streamPath("2")));
+                seek.setRequestProperty("Range", "bytes=4-6");
+                assertEquals(502, seek.getResponseCode());
+                assertEquals(2, server.getRequestCount());
+            } finally { relay.close(); }
+        }
+    }
+
+    @Test public void libraryRetriesOnlyTransientGetsAndPreservesExpiredSessionErrors() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            MusicApi api = nas(server);
+            server.enqueue(new MockResponse().setResponseCode(502));
+            server.enqueue(new MockResponse().setBody("{\"code\":0,\"data\":{\"list\":[{\"guid\":\"1\"}]}}"));
+            server.enqueue(new MockResponse().setResponseCode(401));
+            server.enqueue(new MockResponse().setResponseCode(503));
+            server.enqueue(new MockResponse().setResponseCode(503).setHeader("Retry-After", "60"));
+            assertEquals(1, api.tracks("", 1, false).tracks.size());
+            assertEquals(2, server.getRequestCount());
+            try {
+                api.tracks("", 1, false);
+                fail("Expired session accepted");
+            } catch (MusicApi.ApiError expected) { assertTrue(expected.expired); }
+            assertEquals(3, server.getRequestCount());
+            try {
+                api.favorite("1", true);
+                fail("Failed mutation accepted");
+            } catch (MusicApi.ApiError expected) { assertFalse(expected.expired); }
+            assertEquals(4, server.getRequestCount());
+            try {
+                api.tracks("", 1, false);
+                fail("Gateway error ignored");
+            } catch (MusicApi.ApiError expected) { assertFalse(expected.expired); }
+            assertEquals(5, server.getRequestCount());
         }
     }
 

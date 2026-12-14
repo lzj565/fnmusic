@@ -76,9 +76,22 @@ class MusicApi {
         return result;
     }
 
-    JSONObject get(String path) throws Exception { return request(path, null); }
+    JSONObject get(String path) throws Exception {
+        try {
+            JSONObject response = request(path, null, true);
+            if (response != null) return response;
+        } catch (java.io.IOException error) {
+            if (!NasNetwork.transientFailure(error)) throw error;
+        }
+        // Rebuild the signed GET with a fresh nonce. Never replay a mutation or login.
+        return request(path, null);
+    }
 
     private JSONObject request(String path, JSONObject body) throws Exception {
+        return request(path, body, false);
+    }
+
+    private JSONObject request(String path, JSONObject body, boolean retryGateway) throws Exception {
         URL endpoint = new URL(url(path));
         String payload = body == null ? null : body.toString();
         Request.Builder builder = new Request.Builder()
@@ -92,6 +105,7 @@ class MusicApi {
         }
         try (Response httpResponse = HttpClients.get().apiClient().newCall(builder.build()).execute()) {
             int status = httpResponse.code();
+            if (retryGateway && NasNetwork.retryStatus(httpResponse)) return null;
             if (status == 401) {
                 throw new ApiError("/user/password-login".equals(path) ? "登录验证失败" : "会话已失效",
                         !"/user/password-login".equals(path));
@@ -240,12 +254,17 @@ class MusicApi {
     }
 
     Call newMediaCall(String path, String method, String range, int readTimeoutMs) throws Exception {
+        return newMediaCall(path, method, range, readTimeoutMs, null);
+    }
+
+    Call newMediaCall(String path, String method, String range, int readTimeoutMs, String ifRange) throws Exception {
         Request.Builder builder = new Request.Builder()
                 .url(new URL(url(path)))
                 .method(method, null)
                 .header("Cookie", cookie())
                 .header("Accept-Encoding", "identity");
         if (range != null) builder.header("Range", range);
+        if (ifRange != null) builder.header("If-Range", ifRange);
         return HttpClients.get().mediaClient(readTimeoutMs).newCall(builder.build());
     }
 

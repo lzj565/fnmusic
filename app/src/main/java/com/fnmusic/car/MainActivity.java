@@ -44,10 +44,12 @@ public final class MainActivity extends Activity {
     private ImageButton favorite, toggle, previous, next, queueButton;
     private CabinCoverView playerCover;
     private TextView playerFormat;
-    private View controlBar;
+    private TransportBar controlBar;
+    private View timeline;
     private View immersiveScreen;
-    private View immersiveQueuePanel;
-    private int immersiveQueueRequest;
+    private View queuePanel, queueUnderlay;
+    private int queueRequest;
+    private long requestedQueueRevision;
     private final List<Button> libraryTabs = new ArrayList<>();
     private final Handler handler = new Handler();
     private final ExecutorService network = Executors.newFixedThreadPool(3);
@@ -80,7 +82,7 @@ public final class MainActivity extends Activity {
     private int coverGeneration;
     private Button more;
     private ImageButton playbackModeButton;
-    private SeekBar seek;
+    private PlaybackSeekBar seek;
     private ListView list;
     private GridView libraryGrid;
     private ArrayAdapter<Track> adapter;
@@ -104,6 +106,9 @@ public final class MainActivity extends Activity {
         @Override public void onServiceConnected(ComponentName name, IBinder service) {
             playback = ((PlaybackService.Connection) service).service();
             if (visible) playback.setStateListener(playbackObserver);
+            if (queuePanel != null && queuePanel.getVisibility() == View.VISIBLE) {
+                openQueuePanel();
+            }
         }
         @Override public void onServiceDisconnected(ComponentName name) { playback = null; }
     };
@@ -125,7 +130,7 @@ public final class MainActivity extends Activity {
         super.onStart();
         visible = true;
         covers.setActive(true);
-        if (neteasePanel != null) neteasePanel.setActive(neteasePanel.getVisibility() == View.VISIBLE);
+        if (neteasePanel != null) neteasePanel.setActive(browsingNetease());
         if (playback != null) playback.setStateListener(playbackObserver);
         evaluateAutoTheme();
         handler.post(refresh);
@@ -138,6 +143,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         visible = false;
+        endSeekDrag();
         if (playback != null) playback.setStateListener(null);
         handler.removeCallbacks(refresh);
         receiveRate.reset();
@@ -174,21 +180,21 @@ public final class MainActivity extends Activity {
         boolean previousRelay = prefs.getBoolean("relay", false);
         run(() -> {
             MusicApi source = FnConnect.resolve(address, token);
-            source.get("/user/me");
-            return source;
-        }, source -> {
+            return android.util.Pair.create(source, source.tracks("", 1, false));
+        }, restored -> {
             if (request == generation) {
+                MusicApi source = restored.first;
                 prefs.edit().putString("address", source.base).putBoolean("relay", source.relay).apply();
-                openLibrary(source);
+                openLibrary(source, restored.second, false);
             }
         }, error -> {
             if (request != generation) return;
-            if (error instanceof java.io.IOException) {
+            if (error instanceof java.io.IOException && !previousBase.isEmpty()) {
                 MusicApi stored = new MusicApi(previousBase, token, previousRelay);
                 if (!RecentTracks.read(this, stored).isEmpty()) {
-                    openLibrary(stored);
-                    selectLibraryTab(5);
-                    setLibraryStatus("NAS 暂不可达，可播放已缓存的歌曲");
+                    openLibrary(stored, null, true);
+                    setLibraryStatus(message(error) + "，可播放已缓存的歌曲");
+                    if (TlsProblem.isTls(error)) showTlsReport(error, address, () -> restore(token));
                     return;
                 }
             }
@@ -199,6 +205,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showLogin(String message) {
+        endSeekDrag();
         closeNeteasePanel();
         closeImmersivePlayer();
         now = null;
@@ -438,9 +445,16 @@ public final class MainActivity extends Activity {
     }
 
     private void openLibrary(MusicApi source) {
+        openLibrary(source, null, false);
+    }
+
+    private void openLibrary(MusicApi source, MusicApi.TrackPage firstPage, boolean offline) {
+        endSeekDrag();
         closeNeteasePanel();
         applyLoginTheme = null;
         api = source;
+        closeImmersivePlayer();
+        closeQueuePanel();
         setContentView(R.layout.player_screen);
         networkSpeed = findViewById(R.id.network_speed);
         receiveRate.reset();
@@ -523,7 +537,12 @@ public final class MainActivity extends Activity {
         renderedLyricTime = null;
         renderedCoverKey = null;
         if (source == null) showMusicSource(true);
-        else selectLibraryTab(0);
+        else if (offline) selectLibraryTab(5);
+        else if (firstPage != null) {
+            parentList = null;
+            highlightLibraryTab(0);
+            browse("", false, "全部歌曲", firstPage);
+        } else selectLibraryTab(0);
         applyThemeToLibrary();
         renderIfVisible();
     }
@@ -684,7 +703,7 @@ public final class MainActivity extends Activity {
     }
 
     private boolean browsingNetease() {
-        return neteasePanel != null && neteasePanel.getVisibility() == View.VISIBLE;
+        return neteasePanel != null && (neteasePanel == queueUnderlay || neteasePanel.getVisibility() == View.VISIBLE);
     }
 
     private void showMusicSourcePicker() {
@@ -699,6 +718,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showMusicSource(boolean cloud) {
+        if (immersiveScreen == null) closeQueuePanel();
         findViewById(R.id.library_root).setVisibility(cloud ? View.GONE : View.VISIBLE);
         findViewById(R.id.library_nav_tabs).setVisibility(cloud ? View.INVISIBLE : View.VISIBLE);
         searchButton.setVisibility(cloud ? View.INVISIBLE : View.VISIBLE);
@@ -744,24 +764,48 @@ public final class MainActivity extends Activity {
     }
 
     private void setIcon(ImageButton button, CabinIcon.Kind icon, int tint) {
-        if (button != null) button.setImageDrawable(new CabinIcon(icon, dimension(R.dimen.icon), tint));
+        if (button == null) return;
+        int size = dimension(R.dimen.icon);
+        if (controlBar != null && controlBar.immersive) {
+            if (button == toggle) size = dp(36);
+            else if (button == previous || button == next) size = dp(30);
+        }
+        button.setImageDrawable(new CabinIcon(icon, size, tint));
+    }
+
+    private void endSeekDrag() {
+        if (!dragging) return;
+        dragging = false;
+        draggedTrack = null;
+        renderedSecond = -1;
+        styleSeek();
     }
 
     private SeekBar.OnSeekBarChangeListener createSeekListener() {
         return new SeekBar.OnSeekBarChangeListener() {
             @Override public void onStartTrackingTouch(SeekBar widget) {
                 dragging = true;
+                styleSeek();
                 draggedTrack = playback == null ? null : playback.current();
                 cancelLyricFade();
             }
             @Override public void onStopTrackingTouch(SeekBar widget) {
-                if (playback != null) playback.seek(draggedTrack, widget.getProgress());
-                draggedTrack = null;
-                dragging = false;
+                if (!dragging || widget != seek) return;
+                if (!seek.canceled() && playback != null && draggedTrack != null) {
+                    playback.seek(draggedTrack, widget.getProgress());
+                }
+                endSeekDrag();
                 renderIfVisible();
             }
             @Override public void onProgressChanged(SeekBar widget, int value, boolean fromUser) {
-                if (fromUser && time != null) setTextIfChanged(time, formatTime(value));
+                if (!fromUser || widget != seek) return;
+                // Keyboard and accessibility changes have no start/stop touch callbacks.
+                if (!dragging) {
+                    if (seek.handlingTouch() || playback == null || lastTrack == null) return;
+                    playback.seek(lastTrack, value);
+                    renderedSecond = -1;
+                }
+                setTextIfChanged(time, formatTime(value, widget.getMax()));
             }
         };
     }
@@ -795,6 +839,7 @@ public final class MainActivity extends Activity {
         time = findViewById(R.id.elapsed);
         durationText = findViewById(R.id.duration);
         controlBar = findViewById(R.id.control_bar);
+        timeline = findViewById(R.id.timeline);
         previous = findViewById(R.id.previous);
         next = findViewById(R.id.next);
         toggle = findViewById(R.id.play_pause);
@@ -823,9 +868,10 @@ public final class MainActivity extends Activity {
             playback.toggle();
         });
         queueButton.setOnClickListener(view -> {
-            if (immersiveScreen == null) showPlaybackQueue();
-            else if (immersiveQueuePanel.getVisibility() == View.VISIBLE) closeImmersiveQueue();
-            else openImmersiveQueue();
+            if (immersiveScreen == null && getResources().getConfiguration().orientation
+                    != android.content.res.Configuration.ORIENTATION_LANDSCAPE) showPlaybackQueue();
+            else if (queuePanel != null) closeQueuePanel();
+            else openQueuePanel();
         });
         playbackModeButton.setOnClickListener(view -> setPlaybackMode(PlaybackMode.read(prefs).next()));
 
@@ -848,7 +894,7 @@ public final class MainActivity extends Activity {
             CabinIcon.Kind heartKind = saved ? CabinIcon.Kind.HEART_FILLED : CabinIcon.Kind.HEART;
             String heartDesc = getString(saved ? R.string.action_unfavorite : R.string.action_favorite);
             if (favorite != null) {
-                favorite.setImageDrawable(new CabinIcon(heartKind, dp(26), saved ? GREEN : currentTheme.navUnselectedText));
+                setIcon(favorite, heartKind, saved ? currentTheme.controlAccent() : currentTheme.controlBarIcon);
                 favorite.setContentDescription(heartDesc);
             }
         }
@@ -862,7 +908,7 @@ public final class MainActivity extends Activity {
         setEnabledIfChanged(favorite, hasTrack && playback != null && playback.source() != null
                 && !playback.source().isNetease());
         setEnabledIfChanged(details, hasTrack);
-        setEnabledIfChanged(queueButton, hasTrack);
+        setEnabledIfChanged(queueButton, hasTrack || queuePanel != null);
         setEnabledIfChanged(playbackModeButton, true);
         if (!hasTrack && !dragging && !lyricScrubbing && seek != null) {
             seek.setMax(Math.max(1, maxProgress));
@@ -879,7 +925,7 @@ public final class MainActivity extends Activity {
         immersiveScreen = getLayoutInflater().inflate(R.layout.cabin_immersive, root, false);
         FrameLayout player = immersiveScreen.findViewById(R.id.immersive_player);
         FrameLayout art = immersiveScreen.findViewById(R.id.immersive_art);
-        immersiveQueuePanel = immersiveScreen.findViewById(R.id.immersive_queue_panel);
+        closeQueuePanel();
         playerSlot.removeView(panel);
         player.addView(panel);
         header.removeView(playerCover);
@@ -894,16 +940,17 @@ public final class MainActivity extends Activity {
         });
         root.findViewById(R.id.nav_bar).setVisibility(View.GONE);
         root.findViewById(R.id.workspace_split).setVisibility(View.GONE);
+        moveControls((LinearLayout) immersiveScreen, true);
         root.addView(immersiveScreen);
         immersiveScreen.findViewById(R.id.immersive_back).setOnClickListener(v -> closeImmersivePlayer());
-        immersiveScreen.findViewById(R.id.immersive_queue_close).setOnClickListener(v -> closeImmersiveQueue());
+
         applyImmersiveTheme();
     }
 
     private void closeImmersivePlayer() {
         if (immersiveScreen == null) return;
-        closeImmersiveQueue();
-        View panel = findViewById(R.id.player_panel);
+        closeQueuePanel();
+        LinearLayout panel = findViewById(R.id.player_panel);
         LinearLayout header = findViewById(R.id.player_header);
         FrameLayout playerSlot = findViewById(R.id.player_slot);
         ((ViewGroup) playerCover.getParent()).removeView(playerCover);
@@ -914,9 +961,9 @@ public final class MainActivity extends Activity {
         playerCover.setFocusable(true);
         ((ViewGroup) panel.getParent()).removeView(panel);
         playerSlot.addView(panel);
+        moveControls(panel, false);
         ((ViewGroup) immersiveScreen.getParent()).removeView(immersiveScreen);
         immersiveScreen = null;
-        immersiveQueuePanel = null;
         findViewById(R.id.nav_bar).setVisibility(View.VISIBLE);
         findViewById(R.id.workspace_split).setVisibility(View.VISIBLE);
         panel.setBackground(currentTheme.playerPanelBackground(this));
@@ -924,58 +971,114 @@ public final class MainActivity extends Activity {
         panel.setPadding(dp(18), vertical, dp(18), vertical);
     }
 
-    private void openImmersiveQueue() {
+    private void moveControls(LinearLayout host, boolean expanded) {
+        endSeekDrag();
+        ((ViewGroup) timeline.getParent()).removeView(timeline);
+        ((ViewGroup) controlBar.getParent()).removeView(controlBar);
+        controlBar.immersive = expanded;
+        LinearLayout.LayoutParams timelineParams = (LinearLayout.LayoutParams) timeline.getLayoutParams();
+        timelineParams.height = expanded ? dp(56) : dimension(R.dimen.touch);
+        timelineParams.bottomMargin = expanded ? 0 : dp(6);
+        host.addView(timeline, timelineParams);
+        host.addView(controlBar, LinearLayout.LayoutParams.MATCH_PARENT,
+                expanded ? dp(84) : dimension(R.dimen.control_bar_height));
+        time.setTextSize(expanded ? 16 : 14);
+        durationText.setTextSize(expanded ? 16 : 14);
+        styleSeek();
+        setIcon(previous, CabinIcon.Kind.PREVIOUS, currentTheme.controlBarIcon);
+        setIcon(next, CabinIcon.Kind.NEXT, currentTheme.controlBarIcon);
+        if (displayedPlaying != null) {
+            setIcon(toggle, displayedPlaying ? CabinIcon.Kind.PAUSE : CabinIcon.Kind.PLAY,
+                    currentTheme.controlAccentText());
+        }
+    }
+
+    private void openQueuePanel() {
         PlaybackService service = playback;
         if (service == null) return;
-        int request = ++immersiveQueueRequest;
+        if (queuePanel == null) {
+            FrameLayout host = findViewById(immersiveScreen == null ? R.id.library_slot : R.id.immersive_art);
+            queuePanel = getLayoutInflater().inflate(R.layout.cabin_queue, host, false);
+            host.addView(queuePanel);
+            queueUnderlay = immersiveScreen != null ? playerCover
+                    : browsingNetease() ? neteasePanel : findViewById(R.id.library_root);
+            queueUnderlay.setVisibility(View.INVISIBLE);
+            queuePanel.findViewById(R.id.immersive_queue_close)
+                    .setOnClickListener(v -> closeQueuePanel());
+            applyQueueTheme();
+        }
+        ListView queue = queuePanel.findViewById(R.id.immersive_queue);
+        View empty = queuePanel.findViewById(R.id.immersive_queue_empty);
+        setIcon(queueButton, CabinIcon.Kind.QUEUE, currentTheme.controlAccent());
+        queueButton.setContentDescription(getString(R.string.immersive_close_queue));
+
+        requestedQueueRevision = service.queueRevision();
+        int request = ++queueRequest;
         service.readQueue((loaded, selected) -> {
-            if (!visible || destroyed || service != playback || request != immersiveQueueRequest
-                    || immersiveScreen == null) return;
-            ListView queue = immersiveScreen.findViewById(R.id.immersive_queue);
-            queue.setEmptyView(immersiveScreen.findViewById(R.id.immersive_queue_empty));
+            if (destroyed || service != playback || request != queueRequest) return;
+            if (requestedQueueRevision != service.queueRevision()) {
+                openQueuePanel();
+                return;
+            }
+            boolean first = queue.getAdapter() == null || queue.getCount() == 0;
+            int top = queue.getFirstVisiblePosition();
+            int offset = queue.getChildCount() == 0 ? 0 : queue.getChildAt(0).getTop();
+            TextView heading = queuePanel.findViewById(R.id.immersive_queue_title);
+            heading.setText(getString(R.string.queue_count, loaded.size()));
             ArrayAdapter<Track> rows = new ArrayAdapter<Track>(this, R.layout.cabin_queue_row, loaded) {
-                @Override public View getView(int position, View recycled, ViewGroup parent) {
-                    TextView row = recycled == null ? (TextView) getLayoutInflater()
-                            .inflate(R.layout.cabin_queue_row, parent, false) : (TextView) recycled;
+                @Override public View getView(int position, View row, ViewGroup parent) {
+                    if (row == null) {
+                        row = getLayoutInflater().inflate(R.layout.cabin_queue_row, parent, false);
+                        if (immersiveScreen != null) row.getLayoutParams().height = dp(64);
+                    }
                     if (row.getTag() != currentTheme) {
                         row.setTag(currentTheme);
                         row.setBackground(currentTheme.songRowSelector(MainActivity.this));
-                        row.setTextColor(new android.content.res.ColorStateList(
-                                new int[][]{{android.R.attr.state_activated}, {}},
-                                new int[]{GREEN, TEXT}));
                     }
-                    row.setActivated(queue.isItemChecked(position));
-                    row.setText(getItem(position).title);
+                    boolean current = position == selected;
+                    row.setActivated(current);
+                    TextView number = row.findViewById(R.id.queue_number);
+                    TextView song = row.findViewById(R.id.queue_song);
+                    TextView artist = row.findViewById(R.id.queue_artist);
+                    TextView state = row.findViewById(R.id.queue_state);
+                    number.setText(current ? "♫" : Integer.toString(position + 1));
+                    number.setTextColor(current ? GREEN : MUTED);
+                    song.setText(getItem(position).title);
+                    song.setTextColor(current ? GREEN : TEXT);
+                    artist.setText(getItem(position).artist);
+                    artist.setTextColor(MUTED);
+                    state.setVisibility(current ? View.VISIBLE : View.GONE);
+                    state.setText(highlightedPlaying ? R.string.song_playing : R.string.queue_paused);
+                    state.setTextColor(GREEN);
                     return row;
                 }
             };
-            queue.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
             queue.setAdapter(rows);
-            if (selected >= 0 && selected < loaded.size()) {
-                queue.setItemChecked(selected, true);
-                queue.setSelection(selected);
-            }
+            queue.setEmptyView(empty);
+            if (!first) queue.setSelectionFromTop(top, offset);
+            else if (selected >= 0 && selected < loaded.size()) queue.setSelection(selected);
             queue.setOnItemClickListener((parent, row, position, id) -> {
                 if (service != playback) return;
                 startService(new Intent(this, PlaybackService.class));
                 service.selectQueued(position, loaded.get(position));
             });
-            playerCover.setVisibility(View.INVISIBLE);
-            immersiveQueuePanel.setVisibility(View.VISIBLE);
-            setIcon(queueButton, CabinIcon.Kind.QUEUE, currentTheme.controlAccent());
-            queueButton.setContentDescription(getString(R.string.immersive_close_queue));
         });
     }
 
-    private void closeImmersiveQueue() {
-        immersiveQueueRequest++;
-        immersiveQueuePanel.setVisibility(View.GONE);
-        playerCover.setVisibility(View.VISIBLE);
+    private void closeQueuePanel() {
+        if (queuePanel == null) return;
+        queueRequest++;
+        ((ViewGroup) queuePanel.getParent()).removeView(queuePanel);
+        queuePanel = null;
+        setEnabledIfChanged(queueButton, playback != null && playback.current() != null);
+        queueUnderlay.setVisibility(View.VISIBLE);
+        queueUnderlay = null;
         setIcon(queueButton, CabinIcon.Kind.QUEUE, currentTheme.controlBarIcon);
         queueButton.setContentDescription(getString(R.string.action_queue));
     }
 
     private void applyImmersiveTheme() {
+        applyQueueTheme();
         if (immersiveScreen == null) return;
         View panel = findViewById(R.id.player_panel);
         panel.setBackground(null);
@@ -983,22 +1086,28 @@ public final class MainActivity extends Activity {
                 dimension(R.dimen.space_md), dimension(R.dimen.space_xs));
         TextView title = immersiveScreen.findViewById(R.id.immersive_title);
         title.setTextColor(MUTED);
-        TextView queueTitle = immersiveScreen.findViewById(R.id.immersive_queue_title);
-        queueTitle.setTextColor(TEXT);
-        TextView empty = immersiveScreen.findViewById(R.id.immersive_queue_empty);
-        empty.setTextColor(MUTED);
         immersiveScreen.setBackground(currentTheme.immersiveBackground(this));
-        immersiveQueuePanel.setBackground(currentTheme.playerPanelBackground(this));
-        ImageButton immersiveBack = immersiveScreen.findViewById(R.id.immersive_back);
-        ImageButton closeQueue = immersiveScreen.findViewById(R.id.immersive_queue_close);
-        for (ImageButton button : new ImageButton[]{immersiveBack, closeQueue}) {
-            button.setBackground(currentTheme.flatCircleButtonSelector());
-            setIcon(button, CabinIcon.Kind.BACK, currentTheme.moreIconColor);
-        }
-        if (immersiveQueuePanel.getVisibility() == View.VISIBLE) {
+        ImageButton back = immersiveScreen.findViewById(R.id.immersive_back);
+        back.setBackground(currentTheme.flatCircleButtonSelector());
+        setIcon(back, CabinIcon.Kind.BACK, currentTheme.moreIconColor);
+    }
+
+    private void applyQueueTheme() {
+        if (queuePanel == null) return;
+        TextView title = queuePanel.findViewById(R.id.immersive_queue_title);
+        title.setTextColor(TEXT);
+        TextView empty = queuePanel.findViewById(R.id.immersive_queue_empty);
+        empty.setTextColor(MUTED);
+        queuePanel.setBackground(currentTheme.playerPanelBackground(this));
+        ImageButton close = queuePanel.findViewById(R.id.immersive_queue_close);
+        close.setBackground(currentTheme.flatCircleButtonSelector());
+        setIcon(close, CabinIcon.Kind.BACK, currentTheme.moreIconColor);
+        if (queuePanel.getVisibility() == View.VISIBLE) {
             setIcon(queueButton, CabinIcon.Kind.QUEUE, currentTheme.controlAccent());
-            ListView queue = immersiveScreen.findViewById(R.id.immersive_queue);
-            ((BaseAdapter) queue.getAdapter()).notifyDataSetChanged();
+            ListView queue = queuePanel.findViewById(R.id.immersive_queue);
+            if (queue.getAdapter() instanceof BaseAdapter) {
+                ((BaseAdapter) queue.getAdapter()).notifyDataSetChanged();
+            }
         }
     }
 
@@ -1070,8 +1179,11 @@ public final class MainActivity extends Activity {
         split.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int width = r - l;
             if (width <= 0 || width == or - ol) return;
-            int minimum = dimension(R.dimen.primary_height) + 4 * dimension(R.dimen.touch) + dp(36);
-            int playerWidth = Math.max(Math.round(width * 0.44f), Math.min(minimum, width / 2));
+            int compact = dimension(R.dimen.primary_height) + 5 * dimension(R.dimen.touch) + dp(36);
+            // Reserve one extra button width on the right to balance the two actions on the left.
+            int balanced = compact + dimension(R.dimen.touch);
+            int available = Math.min(Math.max(compact, width / 2), Math.round(width * 0.60f));
+            int playerWidth = Math.max(Math.round(width * 0.44f), Math.min(balanced, available));
             LinearLayout.LayoutParams libraryParams = (LinearLayout.LayoutParams) library.getLayoutParams();
             LinearLayout.LayoutParams playerParams = (LinearLayout.LayoutParams) player.getLayoutParams();
             libraryParams.weight = width - playerWidth;
@@ -1099,6 +1211,7 @@ public final class MainActivity extends Activity {
     }
 
     private void selectLibraryTab(int option) {
+        if (immersiveScreen == null) closeQueuePanel();
         parentList = null;
         highlightLibraryTab(option);
         switch (option) {
@@ -1209,9 +1322,10 @@ public final class MainActivity extends Activity {
             focused.clearFocus();
             return;
         }
-        if (immersiveScreen != null) {
-            if (immersiveQueuePanel.getVisibility() == View.VISIBLE) closeImmersiveQueue();
-            else closeImmersivePlayer();
+        if (queuePanel != null) {
+            closeQueuePanel();
+        } else if (immersiveScreen != null) {
+            closeImmersivePlayer();
         } else if (browsingNetease()) {
             if (neteasePanel.up()) return;
             if (api != null) showMusicSource(false);
@@ -1330,6 +1444,10 @@ public final class MainActivity extends Activity {
     }
 
     private void browse(String id, boolean folders, String title) {
+        browse(id, folders, title, null);
+    }
+
+    private void browse(String id, boolean folders, String title, MusicApi.TrackPage firstPage) {
         generation++;
         playlistId = id;
         playlists = folders;
@@ -1345,7 +1463,8 @@ public final class MainActivity extends Activity {
         heading.setVisibility(View.VISIBLE);
         back.setVisibility(parentList == null ? View.GONE : View.VISIBLE);
         more.setText(R.string.action_more);
-        load();
+        if (firstPage == null) load();
+        else displayPage(firstPage);
     }
 
     private void load() {
@@ -1363,15 +1482,7 @@ public final class MainActivity extends Activity {
         run(() -> source.tracks(selected, requestedPage, folders), result -> {
             if (request != generation) return;
             if (!folders && playback != null) playback.append(source, selected, requestedPage, result);
-            tracks.addAll(result.tracks);
-            (folders ? gridAdapter : adapter).notifyDataSetChanged();
-            page++;
-            haveMore = result.more && (!folders || !selected.isEmpty());
-            libraryTotal = result.total >= 0 ? result.total : haveMore ? -1 : tracks.size();
-            renderLibraryTitle();
-            busy = false;
-            updateLoadMore();
-            setLibraryStatus(tracks.isEmpty() ? "暂无内容" : "");
+            displayPage(result);
         }, error -> {
             if (request != generation) return;
             busy = false;
@@ -1381,6 +1492,18 @@ public final class MainActivity extends Activity {
             more.setText(R.string.action_retry);
             more.setEnabled(true);
         });
+    }
+
+    private void displayPage(MusicApi.TrackPage result) {
+        tracks.addAll(result.tracks);
+        (playlists ? gridAdapter : adapter).notifyDataSetChanged();
+        page++;
+        haveMore = result.more && (!playlists || !playlistId.isEmpty());
+        libraryTotal = result.total >= 0 ? result.total : haveMore ? -1 : tracks.size();
+        renderLibraryTitle();
+        busy = false;
+        updateLoadMore();
+        setLibraryStatus(tracks.isEmpty() ? "暂无内容" : "");
     }
 
     private void updateLoadMore() {
@@ -1506,6 +1629,7 @@ public final class MainActivity extends Activity {
 
     private void render() {
         PlaybackService.State state = playback.state();
+        if (dragging && (state.track != draggedTrack || state.duration <= 0)) endSeekDrag();
         covers.setPlaybackBusy(!state.status.isEmpty() || dragging);
         Track track = state.track;
         Track old = lastTrack;
@@ -1523,12 +1647,12 @@ public final class MainActivity extends Activity {
             requestedTrackInfo = false;
         }
         updateFeatureCover(state.source, track);
-        if (old != track && immersiveScreen != null
-                && immersiveQueuePanel.getVisibility() == View.VISIBLE) {
-            openImmersiveQueue();
+        if (queuePanel != null && requestedQueueRevision != playback.queueRevision()) {
+            openQueuePanel();
         }
         if (old != track || highlightedPlaying != state.playing) {
             highlightedPlaying = state.playing;
+            applyQueueTheme();
             refreshVisibleSongRows(old, track);
         }
         if (track != null && !requestedTrackInfo && state.playing
@@ -1577,9 +1701,9 @@ public final class MainActivity extends Activity {
                 if (seek.getProgress() != position) seek.setProgress(position);
             }
             int second = position / 1000;
-            if (renderedSecond != second) {
+            if (renderedSecond != second || renderedDuration != duration) {
                 renderedSecond = second;
-                if (time != null) time.setText(formatTime(position));
+                if (time != null) time.setText(formatTime(position, duration));
             }
         }
         if (renderedDuration != duration) {
@@ -1742,7 +1866,7 @@ public final class MainActivity extends Activity {
             seek.setProgress(position);
         }
         renderedSecond = position / 1000;
-        if (time != null) time.setText(formatTime(position));
+        if (time != null) time.setText(formatTime(position, duration));
     }
 
     private void cancelLyricFade() {
@@ -1954,8 +2078,12 @@ public final class MainActivity extends Activity {
     }
 
     private String formatTime(int millis) {
+        return formatTime(millis, millis);
+    }
+
+    private String formatTime(int millis, int duration) {
         int seconds = Math.max(0, millis / 1000);
-        if (seconds >= 3600) {
+        if (seconds >= 3600 || duration >= 3_600_000) {
             return String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
         }
         return String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
@@ -2309,7 +2437,7 @@ public final class MainActivity extends Activity {
         if (durationText != null) durationText.setTextColor(MUTED);
         if (lyricAdapter != null) lyricAdapter.notifyDataSetChanged();
 
-        if (favorite != null) favorite.setBackground(currentTheme.flatCircleButtonSelector());
+        if (favorite != null) favorite.setBackground(currentTheme.controlBarCircleSelector());
         if (details != null) {
             details.setBackground(currentTheme.flatCircleButtonSelector());
             details.setImageDrawable(new CabinIcon(CabinIcon.Kind.MORE_VERT, dimension(R.dimen.icon),
@@ -2340,18 +2468,27 @@ public final class MainActivity extends Activity {
         displayedFavorite = null;
         if (toggle != null && favorite != null) renderTransportIcons(wasPlaying, wasFavorite);
 
+        styleSeek();
+        applyImmersiveTheme();
+    }
+
+    private void styleSeek() {
         if (seek != null) {
+            int inset = dp(controlBar.immersive ? 13 : 11);
+            int radius = inset - (dragging ? 0 : dp(3));
+            int vertical = dp(controlBar.immersive ? 14 : 10);
+            seek.setPadding(inset, vertical, inset, vertical);
             android.graphics.Rect bounds = seek.getProgressDrawable() != null
                     ? seek.getProgressDrawable().copyBounds() : null;
-            android.graphics.drawable.Drawable progress = currentTheme.progressDrawable(this);
+            android.graphics.drawable.Drawable progress = currentTheme.progressDrawable(dp(controlBar.immersive ? 5 : 4));
             if (bounds != null && !bounds.isEmpty()) progress.setBounds(bounds);
             seek.setProgressDrawable(progress);
             android.graphics.drawable.Drawable fill =
                     ((android.graphics.drawable.LayerDrawable) progress).findDrawableByLayerId(android.R.id.progress);
             fill.setLevel((int) (10000L * seek.getProgress() / Math.max(1, seek.getMax())));
-            seek.setThumb(currentTheme.thumbDrawable(this));
+            seek.setThumb(currentTheme.thumbDrawable(radius * 2));
+            seek.setThumbOffset(radius);
         }
-        applyImmersiveTheme();
     }
 
     private void showTrustedCerts() {
@@ -2723,6 +2860,8 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(BG);
         root.setPadding(dimension(R.dimen.space_xl), dimension(R.dimen.space_md),
                 dimension(R.dimen.space_xl), dimension(R.dimen.space_md));
+        closeImmersivePlayer();
+        closeQueuePanel();
         setContentView(root);
         return root;
     }
@@ -2812,7 +2951,7 @@ public final class MainActivity extends Activity {
         if (error instanceof MusicApi.ApiError || error instanceof FnConnect.ConnectError) return error.getMessage();
         if (error instanceof IllegalArgumentException) return "请检查 NAS 地址";
         if (TlsProblem.isTls(error)) return TlsProblem.reason(error);
-        if (error instanceof java.io.IOException) return "无法连接 NAS，请检查网络和地址";
+        if (error instanceof java.io.IOException) return NasNetwork.reason(error);
         return "无法解析 NAS 响应";
     }
 

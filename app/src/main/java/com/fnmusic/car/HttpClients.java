@@ -173,6 +173,13 @@ final class HttpClients {
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .connectionPool(pool)
+                .eventListenerFactory(call -> {
+                    String path = call.request().url().encodedPath();
+                    if (path.endsWith("/track/stream")) return new NasNetwork("audio");
+                    if (path.endsWith("/track/list") || path.endsWith("/user/password-login")
+                            || path.endsWith("/api/v1/fn/con")) return new NasNetwork("session");
+                    return okhttp3.EventListener.NONE;
+                })
                 .connectionSpecs(specs)
                 .sslSocketFactory(socketFactory, compositeTrust)
                 .hostnameVerifier(verifier)

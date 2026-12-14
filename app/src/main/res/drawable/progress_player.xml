@@ -1,11 +1,11 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:id="@android:id/background" android:top="22dp" android:bottom="22dp">
+    <item android:id="@android:id/background">
         <shape>
             <corners android:radius="@dimen/progress_track" />
             <solid android:color="@color/color_progress_track" />
         </shape>
     </item>
-    <item android:id="@android:id/progress" android:top="22dp" android:bottom="22dp">
+    <item android:id="@android:id/progress">
         <clip android:clipOrientation="horizontal" android:gravity="left">
             <shape>
                 <corners android:radius="@dimen/progress_track" />
