@@ -2,40 +2,49 @@
     android:id="@+id/cabin_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_app"
     android:orientation="vertical"
-    android:paddingLeft="16dp"
-    android:paddingRight="16dp"
-    android:paddingTop="12dp"
-    android:paddingBottom="14dp">
-
-    <include layout="@layout/cabin_nav" />
+    android:padding="8dp">
 
     <LinearLayout
         android:id="@+id/workspace_split"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="12dp"
-        android:baselineAligned="false"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <FrameLayout
-            android:id="@+id/library_slot"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="56"
-            android:paddingRight="14dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:baselineAligned="false">
 
-            <include layout="@layout/cabin_library" />
-        </FrameLayout>
+            <include layout="@layout/cabin_sidebar" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:layout_marginLeft="12dp"
+                android:layout_marginRight="4dp"
+                android:orientation="vertical">
+                <include layout="@layout/cabin_nav" />
+                <FrameLayout
+                    android:id="@+id/library_slot"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginTop="6dp">
+                    <include layout="@layout/cabin_panes" />
+                </FrameLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <include layout="@layout/cabin_mini_player" />
 
         <FrameLayout
             android:id="@+id/player_slot"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_weight="44">
-
+            android:visibility="gone">
             <include layout="@layout/cabin_player" />
         </FrameLayout>
     </LinearLayout>

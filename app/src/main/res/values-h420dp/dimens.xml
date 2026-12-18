@@ -1,4 +1,5 @@
 <resources>
     <dimen name="player_cover_size">108dp</dimen>
     <dimen name="player_vertical_padding">16dp</dimen>
+    <dimen name="mini_row_height">56dp</dimen>
 </resources>

@@ -54,6 +54,11 @@ class MusicApi {
         this.relay = relay;
     }
 
+    boolean sameSession(MusicApi other) {
+        return other != null && isNetease() == other.isNetease()
+                && base.equals(other.base) && token.equals(other.token);
+    }
+
     String url(String path) { return base + "/music/api/v1" + path; }
     String cookie() {
         String music = token.isEmpty() ? "" : "music-token=" + token;
@@ -198,7 +203,17 @@ class MusicApi {
                 JSONObject album = item.optJSONObject("album");
                 String cover = item.optString("coverId");
                 if (cover.isEmpty() && album != null) cover = album.optString("coverId");
-                tracks.add(new Track(item.optString("guid"), title, performer, cover, audioSize(item)));
+                String albumName = item.optString("albumName");
+                if (album != null) albumName = album.optString("name", albumName);
+                // The NAS exposes both duration fields in milliseconds, including short clips.
+                long millis = item.optLong("durationMs", 0);
+                if (millis <= 0) millis = item.optLong("duration", 0);
+                int durationMs = millis > 0 && millis <= Integer.MAX_VALUE ? (int) millis : 0;
+                JSONObject spec = item.optJSONObject("audioSpec");
+                String format = spec == null ? "" : spec.optString("format", spec.optString("codec"));
+                tracks.add(new Track(item.optString("guid"), title, performer, cover, audioSize(item),
+                        false, albumName, durationMs, format.toUpperCase(java.util.Locale.ROOT),
+                        item.optInt("trackCount", -1), item.isNull("isFavorite") ? null : item.optBoolean("isFavorite")));
             }
             total = data.has("total") ? data.optInt("total", -1) : -1;
             more = count > 0 && (total >= 0

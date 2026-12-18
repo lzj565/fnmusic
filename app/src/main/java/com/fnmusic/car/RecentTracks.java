@@ -60,7 +60,8 @@ final class RecentTracks {
                 JSONObject row = stored.optJSONObject(i);
                 if (row != null && !row.optString("id").isEmpty()) {
                     tracks.add(new Track(row.optString("id"), row.optString("title"),
-                            row.optString("artist"), row.optString("cover"), row.optLong("bytes", 0)));
+                            row.optString("artist"), row.optString("cover"), row.optLong("bytes", 0),
+                            false, row.optString("album"), row.optInt("durationMs", 0)));
                 }
             }
         } catch (JSONException ignored) {
@@ -112,6 +113,7 @@ final class RecentTracks {
 
     private static JSONObject entry(Track track) throws JSONException {
         return new JSONObject().put("id", track.id).put("title", track.title)
-                .put("artist", track.artist).put("cover", track.cover).put("bytes", track.bytes);
+                .put("artist", track.artist).put("cover", track.cover).put("bytes", track.bytes)
+                .put("album", track.album).put("durationMs", track.durationMs);
     }
 }

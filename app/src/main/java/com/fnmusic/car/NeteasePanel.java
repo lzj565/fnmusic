@@ -20,6 +20,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.GridView;
 import android.widget.TextView;
 
 import org.json.JSONObject;
@@ -39,6 +40,7 @@ final class NeteasePanel extends LinearLayout {
     private final TextView status;
     private final ImageView qr;
     private final LinearLayout tabs;
+    private LinearLayout compactBar;
     private final LinearLayout choices;
     private final View divider;
     private final Covers covers;
@@ -46,6 +48,7 @@ final class NeteasePanel extends LinearLayout {
     private CabinTheme theme = CabinTheme.DARK;
     private final Button more;
     private final ListView list;
+    private final GridView grid;
     private final ArrayAdapter<Track> rows;
     private NeteaseSource rowSource;
     private List<Track> parentRows;
@@ -78,14 +81,35 @@ final class NeteasePanel extends LinearLayout {
         divider = new View(context);
         addView(divider, new LayoutParams(-1, dp(1)));
         status = new TextView(context);
+        status.setMaxLines(2);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        status.setPadding(dp(6), dp(6), dp(6), dp(6));
+        status.setOnClickListener(v -> up());
         addView(status);
         qr = new ImageView(context);
         qr.setContentDescription("网易云登录二维码");
         qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
         addView(qr, new LayoutParams(-1, 0, 1));
         list = new ListView(context);
+        grid = new CoverGrid(context, null);
+        grid.setHorizontalSpacing(dp(12));
+        grid.setVerticalSpacing(dp(12));
+        grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         rows = new ArrayAdapter<Track>(context, R.layout.cabin_song_row) {
             @Override public View getView(int position, View row, ViewGroup parent) {
+                if (parent == grid) {
+                    if (row == null) row = LayoutInflater.from(context).inflate(R.layout.cabin_grid_item, parent, false);
+                    Track item = getItem(position);
+                    row.setBackground(theme.transparentTextButtonSelector(context));
+                    TextView name = row.findViewById(R.id.grid_title);
+                    TextView caption = row.findViewById(R.id.grid_subtitle);
+                    name.setText(item.title);
+                    name.setTextColor(theme.textPrimary);
+                    caption.setText(item.artist);
+                    caption.setTextColor(theme.textSecondary);
+                    covers.bind(row.findViewById(R.id.cover_image), rowSource, item.cover);
+                    return row;
+                }
                 if (row == null) {
                     row = LayoutInflater.from(context).inflate(R.layout.cabin_song_row, parent, false);
                     row.findViewById(R.id.song_more).setVisibility(GONE);
@@ -98,11 +122,19 @@ final class NeteasePanel extends LinearLayout {
                 secondary.setTextColor(theme.navUnselectedText);
                 secondary.setText(subtitle(item));
                 secondary.setVisibility(secondary.length() == 0 ? GONE : VISIBLE);
+                MainActivity.bindSongColumns(row, item, theme.navUnselectedText,
+                        !playlist.isEmpty() || !section.playlists,
+                        Math.round(parent.getMeasuredWidth() / getResources().getDisplayMetrics().density), position);
                 covers.bind(row.findViewById(R.id.cover_image), rowSource, item.cover);
                 return row;
             }
         };
         list.setAdapter(rows);
+        grid.setAdapter(rows);
+        grid.setOnItemClickListener((parent, view, position, id) -> {
+            Track item = rows.getItem(position);
+            loadPlaylist(item.id, item.title);
+        });
         list.setOnItemClickListener((parent, view, position, id) -> {
             Track item = rows.getItem(position);
             if (playlist.isEmpty() && section.playlists) loadPlaylist(item.id, item.title);
@@ -112,19 +144,67 @@ final class NeteasePanel extends LinearLayout {
                 play.start(playbackSource(), path(), queue, position, next);
             }
         });
-        list.setOnScrollListener(new AbsListView.OnScrollListener() {
+        AbsListView.OnScrollListener scroll = new AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(AbsListView view, int state) {
                 covers.setScrollingFling(state == SCROLL_STATE_FLING);
             }
             @Override public void onScroll(AbsListView view, int first, int visible, int total) {
                 covers.scheduleVisible();
             }
-        });
+        };
+        list.setOnScrollListener(scroll);
+        grid.setOnScrollListener(scroll);
+        addView(grid, new LayoutParams(-1, 0, 1));
         addView(list, new LayoutParams(-1, 0, 1));
         more = button("加载更多", this::loadPage);
         addView(more);
         reset();
         applyTheme(theme);
+    }
+
+    // On short displays the normal two rows of tabs can consume the entire list area.
+    void installCompactBar(LinearLayout nav) {
+        compactBar = new LinearLayout(getContext());
+        compactBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        compactBar.setVisibility(GONE);
+        nav.addView(compactBar, 0, new LayoutParams(0, dp(48), 1));
+        tabs.setVisibility(GONE);
+        choices.setVisibility(GONE);
+        divider.setVisibility(GONE);
+        removeView(status);
+        removeView(more);
+        status.setSingleLine(true);
+        status.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        status.setOnClickListener(v -> {
+            if (!up()) new AlertDialog.Builder(getContext()).setMessage(status.getText())
+                    .setPositiveButton("确定", null).show();
+        });
+        status.setClickable(true);
+        more.setText("更多");
+        more.setPadding(0, 0, 0, 0);
+        compactBar.addView(status, new LayoutParams(0, dp(48), 1));
+        compactBar.addView(more, dp(48), dp(48));
+    }
+
+    boolean useCompactBar(boolean cloud) {
+        if (compactBar == null) return false;
+        compactBar.setVisibility(cloud ? VISIBLE : GONE);
+        return true;
+    }
+
+    void showNavigation(Runnable returnToLogin) {
+        if (compactBar == null) {
+            showSettings(returnToLogin);
+            return;
+        }
+        Section[] options = Section.values();
+        String[] labels = new String[options.length + 1];
+        for (int i = 0; i < options.length; i++) labels[i] = options[i].title;
+        labels[options.length] = "网易云设置";
+        new AlertDialog.Builder(getContext()).setItems(labels, (dialog, i) -> {
+            if (i == options.length) showSettings(returnToLogin);
+            else openSection(options[i]);
+        }).show();
     }
 
     private Button button(String title, Runnable click) {
@@ -134,6 +214,24 @@ final class NeteasePanel extends LinearLayout {
         return button;
     }
 
+    private AbsListView browser() {
+        return playlist.isEmpty() && section.playlists
+                && getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                ? grid : list;
+    }
+
+    private void attachBrowser() {
+        covers.setRequestSize(browser() == grid ? 256 : 128);
+        covers.setScrollingFling(false);
+        covers.attach(browser());
+    }
+
+    private void showBrowser() {
+        grid.setVisibility(browser() == grid ? VISIBLE : GONE);
+        list.setVisibility(browser() == list ? VISIBLE : GONE);
+        if (active) attachBrowser();
+    }
+
     void setActive(boolean active) {
         if (closed || this.active == active) return;
         this.active = active;
@@ -141,9 +239,7 @@ final class NeteasePanel extends LinearLayout {
             cancelLogin();
             return;
         }
-        covers.setRequestSize(128);
-        covers.setScrollingFling(false);
-        covers.attach(list);
+        attachBrowser();
         if (!browsing) restore();
         else more.setEnabled(true);
     }
@@ -163,9 +259,11 @@ final class NeteasePanel extends LinearLayout {
         next = parentNext;
         listTitle = parentTitle;
         status.setText(listTitle);
-        list.setVisibility(VISIBLE);
+        showBrowser();
         rows.addAll(parentRows);
-        list.setSelectionFromTop(parentPosition, parentTop);
+        if (browser() == list) list.setSelectionFromTop(parentPosition, parentTop);
+        else if (android.os.Build.VERSION.SDK_INT >= 21) grid.setSelectionFromTop(parentPosition, parentTop);
+        else grid.setSelection(parentPosition);
         parentRows = null;
         more.setEnabled(true);
         more.setVisibility(next < 0 ? GONE : VISIBLE);
@@ -281,6 +379,7 @@ final class NeteasePanel extends LinearLayout {
     }
 
     private void renderTabs() {
+        if (compactBar != null) return;
         tabs.removeAllViews();
         choices.removeAllViews();
         tab(tabs, "我的歌单", section == Section.MINE, Section.MINE, 56);
@@ -332,19 +431,23 @@ final class NeteasePanel extends LinearLayout {
 
     private void reset() {
         browsing = false;
+        status.setMinHeight(0);
+        status.setClickable(compactBar != null);
         rows.clear();
         next = 0;
         playlist = "";
         qr.setImageDrawable(null);
         qr.setVisibility(GONE);
         list.setVisibility(GONE);
+        grid.setVisibility(GONE);
         more.setVisibility(GONE);
     }
 
     private void restore() {
         reset();
         if (token().isEmpty()) {
-            status.setText("在右侧「网易云设置」扫码登录，或浏览「发现」");
+            status.setText(compactBar == null ? "在右侧「网易云设置」扫码登录，或浏览「发现」"
+                    : "点「栏目」浏览推荐或登录");
             return;
         }
         String token = token();
@@ -480,8 +583,8 @@ final class NeteasePanel extends LinearLayout {
         invalidatePage();
         parentRows = new ArrayList<>(rows.getCount());
         for (int i = 0; i < rows.getCount(); i++) parentRows.add(rows.getItem(i));
-        parentPosition = list.getFirstVisiblePosition();
-        parentTop = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
+        parentPosition = browser().getFirstVisiblePosition();
+        parentTop = browser().getChildCount() == 0 ? 0 : browser().getChildAt(0).getTop();
         parentNext = next;
         parentTitle = listTitle;
         reset();
@@ -506,10 +609,13 @@ final class NeteasePanel extends LinearLayout {
 
     private void loadPage() {
         if (next < 0) return;
-        list.setVisibility(VISIBLE);
+        showBrowser();
         more.setVisibility(VISIBLE);
         more.setEnabled(false);
-        status.setText(rows.isEmpty() ? listTitle + " · 加载中…" : listTitle);
+        String title = playlist.isEmpty() ? listTitle : "‹  " + listTitle;
+        status.setMinHeight(playlist.isEmpty() ? 0 : dp(48));
+        status.setClickable(compactBar != null || !playlist.isEmpty());
+        status.setText(rows.isEmpty() ? title + " · 加载中…" : title);
         String path = path();
         int offset = next;
         if (offset == 0) rowSource = new NeteaseSource(address(), section.personal ? token() : "");
@@ -525,7 +631,7 @@ final class NeteasePanel extends LinearLayout {
             next = page.next;
             more.setEnabled(true);
             more.setVisibility(next < 0 ? GONE : VISIBLE);
-            status.setText(rows.isEmpty() && next < 0 ? listTitle + " · 暂无内容" : listTitle);
+            status.setText(rows.isEmpty() && next < 0 ? title + " · 暂无内容" : title);
         });
     }
 

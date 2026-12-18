@@ -8,6 +8,7 @@ import android.widget.FrameLayout;
 /** Keep the three transport actions symmetric whenever six touch targets fit around center. */
 public final class TransportBar extends FrameLayout {
     boolean immersive;
+    boolean mini;
 
     public TransportBar(Context context, AttributeSet attrs) {
         super(context, attrs);

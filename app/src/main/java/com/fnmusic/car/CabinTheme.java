@@ -300,7 +300,9 @@ enum CabinTheme {
     Drawable songRowSelector(Context context) {
         float radius = context.getResources().getDimension(R.dimen.card_radius);
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_activated}, solid(selectedRowBackground, radius));
+        boolean landscape = context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        int selected = landscape ? (this == DARK ? 0x1effffff : 0x12000000) : selectedRowBackground;
+        states.addState(new int[]{android.R.attr.state_activated}, solid(selected, radius));
         states.addState(new int[]{android.R.attr.state_pressed}, solid(pressed, radius));
         states.addState(new int[0], new ColorDrawable(Color.TRANSPARENT));
         return states;
@@ -320,7 +322,7 @@ enum CabinTheme {
         return solid(componentBackground, radius);
     }
 
-    Drawable progressDrawable(int thickness) {
+    Drawable progressDrawable(int thickness, int color) {
         float radius = thickness / 2f;
 
         GradientDrawable track = new GradientDrawable();
@@ -328,7 +330,7 @@ enum CabinTheme {
         track.setCornerRadius(radius);
 
         GradientDrawable fill = new GradientDrawable();
-        fill.setColor(accent);
+        fill.setColor(color);
         fill.setCornerRadius(radius);
 
         ClipDrawable clip = new ClipDrawable(fill, Gravity.LEFT, ClipDrawable.HORIZONTAL);
@@ -345,11 +347,11 @@ enum CabinTheme {
         return layer;
     }
 
-    Drawable thumbDrawable(int size) {
+    Drawable thumbDrawable(int size, int color) {
         GradientDrawable thumb = new GradientDrawable();
         thumb.setShape(GradientDrawable.OVAL);
         thumb.setSize(size, size);
-        thumb.setColor(accent);
+        thumb.setColor(color);
         return thumb;
     }
 

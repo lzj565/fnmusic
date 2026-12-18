@@ -13,7 +13,7 @@ final class CabinIcon extends Drawable {
     enum Kind {
         SEARCH, SETTINGS, PALETTE, SUN, MOON, LIBRARY, ARTIST, ALBUM, PLAYLIST,
         HEART, HEART_FILLED, RECENT, QUEUE, PREVIOUS, NEXT, PLAY, PAUSE,
-        DETAILS, DOWN, MORE_VERT, BACK, WAVEFORM
+        DETAILS, VOLUME, CLOUD, FOLDER, MENU, HOME, DOWN, MORE_VERT, BACK, WAVEFORM
     }
 
     private final Kind kind;
@@ -79,6 +79,38 @@ final class CabinIcon extends Drawable {
                 || kind == Kind.NEXT || kind == Kind.HEART_FILLED || kind == Kind.MORE_VERT
                 ? Paint.Style.FILL : Paint.Style.STROKE);
         switch (kind) {
+            case HOME:
+                path.reset();
+                path.moveTo(3, 10); path.lineTo(12, 3); path.lineTo(21, 10);
+                path.lineTo(21, 21); path.lineTo(15, 21); path.lineTo(15, 15);
+                path.lineTo(9, 15); path.lineTo(9, 21); path.lineTo(3, 21);
+                path.close(); canvas.drawPath(path, paint);
+                break;
+            case MENU:
+                for (int y = 6; y <= 18; y += 6) line(canvas, 3, y, 21, y);
+                break;
+            case VOLUME:
+                path.reset();
+                path.moveTo(3, 9); path.lineTo(7, 9); path.lineTo(12, 5);
+                path.lineTo(12, 19); path.lineTo(7, 15); path.lineTo(3, 15); path.close();
+                canvas.drawPath(path, paint);
+                arc.set(6, 7, 17, 17);
+                canvas.drawArc(arc, -40, 80, false, paint);
+                arc.set(1, 3, 21, 21);
+                canvas.drawArc(arc, -40, 80, false, paint);
+                break;
+            case CLOUD:
+                path.reset();
+                path.moveTo(6, 18); path.cubicTo(0, 18, 1, 9, 6, 10);
+                path.cubicTo(7, 2, 17, 3, 18, 10);
+                path.cubicTo(23, 10, 23, 18, 18, 18);
+                path.close(); canvas.drawPath(path, paint);
+                break;
+            case FOLDER:
+                path.reset(); path.moveTo(3, 5); path.lineTo(10, 5); path.lineTo(12, 8);
+                path.lineTo(21, 8); path.lineTo(21, 19); path.lineTo(3, 19);
+                path.close(); canvas.drawPath(path, paint);
+                break;
             case SEARCH:
                 canvas.drawCircle(10.5f, 10.5f, 5.5f, paint);
                 line(canvas, 14.8f, 14.8f, 19.5f, 19.5f);

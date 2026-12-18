@@ -49,4 +49,6 @@
     <string name="nav_files">文件</string>
     <string name="queue_count">播放队列 · %1$d 首</string>
     <string name="queue_paused">已暂停</string>
+    <string name="mini_idle">暂无播放</string>
+    <string name="volume">媒体音量</string>
 </resources>

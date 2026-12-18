@@ -38,7 +38,7 @@ final class NeteaseSource extends MusicApi {
             JSONObject item = items.getJSONObject(i);
             tracks.add(new Track(item.getString("id"), item.getString("title"),
                     item.optString("subtitle"), item.optString("cover"), item.optLong("bytes"),
-                    item.optBoolean("vip")));
+                    item.optBoolean("vip"), item.optString("album"), item.optInt("durationMs", 0)));
         }
         return tracks;
     }

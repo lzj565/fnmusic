@@ -38,4 +38,5 @@
     <dimen name="size_lyric_distant">15sp</dimen>
     <dimen name="size_time">14sp</dimen>
     <dimen name="size_button">15sp</dimen>
+    <dimen name="mini_row_height">48dp</dimen>
 </resources>

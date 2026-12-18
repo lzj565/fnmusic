@@ -38,6 +38,14 @@ final class Covers {
     };
     private final Runnable schedule = this::updateVisible;
     private AbsListView list;
+    private AbsListView artistIndex;
+    private ImageView detailCover;
+
+    void attachDetails(AbsListView index, ImageView cover) {
+        artistIndex = index;
+        detailCover = cover;
+        scheduleVisible();
+    }
     private boolean active;
     private boolean playbackBusy;
     private boolean flinging;
@@ -175,38 +183,46 @@ final class Covers {
     private void updateVisible() {
         if (!active || closed || flinging || list == null || !list.isShown()) return;
         long now = SystemClock.elapsedRealtime();
+        if (detailCover != null && detailCover.isShown()) request(detailCover, now, 256);
+        requestRows(list, now, requestSize);
+        if (artistIndex != null && artistIndex.isShown()) requestRows(artistIndex, now, 128);
+    }
+
+    private void requestRows(AbsListView list, long now, int size) {
         for (int i = 0; i < list.getChildCount(); i++) {
             View child = list.getChildAt(i);
             if (child.getBottom() <= list.getPaddingTop()
                     || child.getTop() >= list.getHeight() - list.getPaddingBottom()) continue;
             View target = child.findViewById(R.id.cover_image);
-            if (!(target instanceof ImageView) || !(target.getTag() instanceof Binding)) continue;
-            ImageView image = (ImageView) target;
-            Binding binding = (Binding) image.getTag();
-            Key key = binding.key;
-            if (binding.loaded || key.id.isEmpty()) continue;
-            Bitmap stored = cache.get(key);
-            if (stored != null) {
-                image.setImageBitmap(stored);
-                binding.loaded = true;
-                continue;
-            }
-            Long retryAfter = failures.get(key);
-            if (playbackBusy || running.size() >= PARALLEL || running.contains(key)
-                    || retryAfter != null && retryAfter > now) continue;
-            running.add(key);
-            final int size = requestSize;
-            workers.execute(() -> {
-                Bitmap bitmap = fetch(key.api, key.id, size, Math.max(128, size));
-                main.post(() -> {
-                    running.remove(key);
-                    if (closed) return;
-                    if (bitmap == null) failures.put(key, SystemClock.elapsedRealtime() + RETRY_DELAY_MS);
-                    else if (active) cache.put(key, bitmap);
-                    updateVisible();
-                });
-            });
+            if (target instanceof ImageView) request((ImageView) target, now, size);
         }
+    }
+
+    private void request(ImageView image, long now, int size) {
+        if (!(image.getTag() instanceof Binding)) return;
+        Binding binding = (Binding) image.getTag();
+        Key key = binding.key;
+        if (binding.loaded || key.id.isEmpty()) return;
+        Bitmap stored = cache.get(key);
+        if (stored != null) {
+            image.setImageBitmap(stored);
+            binding.loaded = true;
+            return;
+        }
+        Long retryAfter = failures.get(key);
+        if (playbackBusy || running.size() >= PARALLEL || running.contains(key)
+                || retryAfter != null && retryAfter > now) return;
+        running.add(key);
+        workers.execute(() -> {
+            Bitmap bitmap = fetch(key.api, key.id, size, Math.max(128, size));
+            main.post(() -> {
+                running.remove(key);
+                if (closed) return;
+                if (bitmap == null) failures.put(key, SystemClock.elapsedRealtime() + RETRY_DELAY_MS);
+                else if (active) cache.put(key, bitmap);
+                updateVisible();
+            });
+        });
     }
 
     private Bitmap fetch(MusicApi api, String cover, int querySize, int maxDecodePx) {
@@ -254,6 +270,8 @@ final class Covers {
         active = false;
         flinging = false;
         list = null;
+        artistIndex = null;
+        detailCover = null;
         activeFeatureKey = null;
         workers.shutdownNow();
         running.clear();

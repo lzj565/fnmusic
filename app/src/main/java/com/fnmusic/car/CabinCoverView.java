@@ -37,6 +37,14 @@ public final class CabinCoverView extends ImageView {
         placeholderNote = getResources().getColor(R.color.color_text_muted);
     }
 
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        if (MeasureSpec.getMode(heightSpec) != MeasureSpec.EXACTLY
+                && MeasureSpec.getMode(widthSpec) == MeasureSpec.EXACTLY) {
+            heightSpec = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthSpec), MeasureSpec.EXACTLY);
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
     void setShape(boolean isCircular, float radiusPx) {
         if (circular == isCircular && Math.abs(cornerRadius - radiusPx) < 0.5f) return;
         circular = isCircular;

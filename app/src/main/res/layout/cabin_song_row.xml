@@ -10,6 +10,17 @@
     android:paddingBottom="6dp"
     android:descendantFocusability="blocksDescendants">
 
+    <TextView
+        android:id="@+id/song_number"
+        style="@style/CabinSecondary"
+        android:layout_width="40dp"
+        android:layout_height="wrap_content"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <com.fnmusic.car.CabinCoverView
         android:id="@+id/cover_image"
         android:layout_width="@dimen/cover_size"
@@ -43,6 +54,60 @@
             android:ellipsize="end"
             android:textSize="@dimen/size_secondary" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/song_album"
+        style="@style/CabinSecondary"
+        android:layout_width="0dp"
+        android:layout_weight="0.72"
+        android:layout_height="wrap_content"
+        android:layout_marginRight="12dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textSize="@dimen/size_secondary"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/song_duration"
+        style="@style/CabinSecondary"
+        android:layout_width="78dp"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:layout_marginRight="8dp"
+        android:singleLine="true"
+        android:textSize="@dimen/size_secondary"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/song_size"
+        style="@style/CabinSecondary"
+        android:layout_width="96dp"
+        android:layout_height="wrap_content"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/song_format"
+        style="@style/CabinSecondary"
+        android:layout_width="68dp"
+        android:layout_height="wrap_content"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <ImageButton
+        android:id="@+id/song_favorite"
+        style="@style/CabinIconButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/action_favorite"
+        android:focusable="false"
+        android:visibility="gone" />
 
     <ImageView
         android:id="@+id/song_playing_icon"

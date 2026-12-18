@@ -6,6 +6,22 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public class TransportBarTest {
+    @Test public void miniControlsFitLandscapeRows() {
+        for (int[] screen : new int[][]{{800, 480}, {1024, 600}, {1280, 720}, {1920, 720}, {1920, 1080}}) {
+            for (float density : new float[]{1f, 1.125f, 1.5f, 2f}) {
+                int width = Math.round(screen[0] / density);
+                CabinLayout layout = new CabinLayout(width, width < 960);
+                int controls = layout.compact ? 5 * 48 : 7 * 48 + 8;
+                if (layout.volume) controls += 48;
+                assertTrue(layout.playerWidth + 16 <= width);
+                assertTrue(layout.playerWidth - controls - 24 >= 120);
+                int content = width - layout.sideWidth - 32;
+                assertTrue(CabinLayout.columns(content) >= 2);
+                assertTrue(content / CabinLayout.columns(content) >= 120);
+            }
+        }
+    }
+
     @Test public void oddWidthDoesNotOverlapQueueAndNext() {
         // 301px = five 48px buttons and one 61px primary button.
         int[] x = TransportBar.positions(301, 380, 48, 48, 61);

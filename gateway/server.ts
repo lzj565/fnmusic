@@ -88,6 +88,8 @@ function songItem(song: any) {
     id: String(song.id),
     title: String(song.name ?? ''),
     subtitle: (song.ar ?? song.artists ?? []).map((artist) => artist.name).join(' / '),
+    album: String((song.al ?? song.album)?.name ?? ''),
+    durationMs: Number(song.dt ?? song.duration ?? 0),
     cover: String((song.al ?? song.album)?.picUrl ?? ''),
     bytes: (song.l ?? song.lMusic)?.br === 128000 ? (song.l ?? song.lMusic).size ?? 0 : 0,
     vip: song.fee === 1 || song.privilege?.fee === 1,
